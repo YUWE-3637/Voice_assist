@@ -1,0 +1,30 @@
+[project]
+name = "this-studio"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "indic-numtowords>=1.0.2",
+    "librosa>=0.11.0",
+    "matplotlib>=3.10.9",
+    "pandas>=3.0.3",
+    "parler-tts",
+    "seaborn>=0.13.2",
+    "soundfile>=0.13.1",
+    "torch>=2.12.0",
+    "torchaudio>=2.11.0",
+    "transformers>=4.36.2",
+    "openai-whisper>=20250625",
+    "groq>=1.4.0",
+    "openai>=2.43.0",
+    "dotenv>=0.9.9",
+    "sounddevice>=0.5.5",
+    "ffmpeg>=1.4",
+    "streamlit>=1.31",
+    "streamlit-webrtc>=0.72.2",
+    "faster-whisper>=1.2.1",
+]
+
+[tool.uv.sources]
+parler-tts = { git = "https://github.com/huggingface/parler-tts.git" }

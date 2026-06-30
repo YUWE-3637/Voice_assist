@@ -1,0 +1,445 @@
+"""
+code_switch_tts.py
+
+Single-backbone approach for code-switched Indian language TTS.
+
+Indic Parler-TTS natively covers 21 languages (incl. Tamil, Telugu,
+Malayalam, Hindi, English) and auto-detects language from the input text.
+This wrapper now preprocesses text before synthesis so the model sees clean,
+expanded, single-language runs rather than raw digits, raw acronyms, or script
+switches mid-generation.
+
+CLI lets you switch the synthesis backend between:
+  - indic_parler   (AI4Bharat Indic Parler-TTS, default)
+  - custom_stack   (your own FastPitch -> HiFi-GAN checkpoints)
+
+Usage:
+  uv run code_switch_tts.py --engine indic_parler --text "Aapka KYC pending hai, ஒரு notification அனுப்புவோம்"
+  uv run code_switch_tts.py --engine custom_stack --text "..." --lang ta
+
+Install (Indic Parler-TTS path):
+  uv pip install git+https://github.com/huggingface/parler-tts.git --system
+  uv pip install torch torchaudio soundfile --system
+"""
+
+import argparse
+import os
+import time
+
+import tts_normalize_v3 as tts_normalize
+from segmenter_v3 import segment_by_language
+
+
+# ------------------------------------------------------------------
+# ENGINE 1 — Indic Parler-TTS (default backbone)
+# ------------------------------------------------------------------
+
+class IndicParlerEngine:
+    """
+    Wraps AI4Bharat's Indic Parler-TTS. The full preprocessing path splits
+    mixed-script text into stable single-language calls before stitching audio.
+    """
+
+    @staticmethod
+    def _auto_device(torch) -> str:
+        """Pick the fastest available backend: CUDA > Apple MPS > CPU."""
+        if torch.cuda.is_available():
+            return "cuda"
+        mps = getattr(torch.backends, "mps", None)
+        if mps is not None and mps.is_available():
+            return "mps"
+        return "cpu"
+
+    def __init__(
+        self,
+        device: str | None = None,
+        attn_implementation: str | None = None,
+        dtype: str | None = None,
+    ):
+        # Let unsupported MPS ops silently fall back to CPU instead of crashing.
+        # Must be set before any MPS tensor work; safe no-op on non-Mac.
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
+        from parler_tts import ParlerTTSForConditionalGeneration
+        from transformers import AutoTokenizer
+        import torch
+
+        self.torch = torch
+        self.device = device or self._auto_device(torch)
+
+        # fp16 helps on CUDA (matmul-bound) but NOT on Apple MPS, where Parler's
+        # autoregressive decode is dominated by per-step kernel-launch + CPU
+        # fallback overhead (benchmarked: fp16 15.4s vs fp32 14.6s on MPS). So
+        # we keep float32 on MPS/CPU and only use fp16 on CUDA.
+        if dtype:
+            self.torch_dtype = getattr(torch, dtype)
+        elif self.device == "cuda":
+            self.torch_dtype = torch.float16
+        else:
+            self.torch_dtype = torch.float32
+
+        model_name = "ai4bharat/indic-parler-tts"
+
+        # Attention backend. On CUDA, try the fastest available and degrade
+        # gracefully: flash-attention-2 -> sdpa -> library default. On MPS/CPU
+        # we stay on default (Parler's T5 text encoder rejects sdpa/flash there).
+        if attn_implementation:
+            attn_candidates = [attn_implementation]
+        elif self.device == "cuda":
+            attn_candidates = ["flash_attention_2", "sdpa", None]
+        else:
+            attn_candidates = [None]
+
+        self.model = None
+        self.attn_used = None
+        last_err = None
+        for attn in attn_candidates:
+            kw = {"torch_dtype": self.torch_dtype}
+            if attn:
+                kw["attn_implementation"] = attn
+            try:
+                print(f"Loading {model_name} on {self.device} "
+                      f"(attn={attn or 'default'}, dtype={self.torch_dtype})...")
+                self.model = ParlerTTSForConditionalGeneration.from_pretrained(
+                    model_name, **kw
+                ).to(self.device)
+                self.attn_used = attn or "default"
+                break
+            except Exception as exc:  # this backend isn't supported here; try next
+                last_err = exc
+                print(f"  attn={attn} unavailable ({type(exc).__name__}); trying next…")
+        if self.model is None:
+            raise last_err
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        self.description_tokenizer = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
+
+    @staticmethod
+    def default_description(speaker: str = "Rohit") -> str:
+        """Accent-tuned default voice description.
+
+        A4 (Round 3): phrased for a young, contemporary, neutral pan-Indian
+        professional accent rather than a generic/dated one. The three
+        candidate phrasings from code_switch_prompt_2.md are kept below for
+        ear-based A/B testing; this default uses the neutral-contemporary
+        variant. Swap COMMENTED candidates in to compare by listening.
+        """
+        return (
+            f"{speaker} is a young Indian professional speaking clear, "
+            "contemporary Indian English with a neutral accent, in a confident "
+            "and friendly tone at a moderate pace. This is a very clear audio "
+            "recording with almost no background noise."
+        )
+
+    # A4 candidate phrasings (uncomment one at a time to A/B test by ear):
+    # f"{speaker}, an Indian call-center agent in their late twenties, speaks "
+    #   "modern urban Indian English, warm and professional, at a natural pace. ..."
+    # f"{speaker} speaks with a neutral, contemporary Indian English accent -- "
+    #   "clear, polished, no regional inflection, calm and professional tone. ..."
+
+    @staticmethod
+    def short_segment_description(base_description: str) -> str:
+        """Pacing safeguard for isolated numbers, IDs, acronyms and tiny runs."""
+        return (
+            f"{base_description} The speaker enunciates this short phrase slowly "
+            "and clearly, with steady pacing."
+        )
+
+    def _generate_array(self, segment: str, description: str):
+        import numpy as np
+
+        desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
+        prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
+        generation = self.model.generate(
+            input_ids=desc_inputs.input_ids,
+            attention_mask=desc_inputs.attention_mask,
+            prompt_input_ids=prompt_inputs.input_ids,
+            prompt_attention_mask=prompt_inputs.attention_mask,
+        )
+        return generation.cpu().numpy().squeeze().astype(np.float32)
+
+    @staticmethod
+    def _edge_fade(audio, sampling_rate: int, fade_ms: int = 5):
+        import numpy as np
+
+        fade_len = min(len(audio) // 3, int(sampling_rate * fade_ms / 1000))
+        if fade_len <= 1:
+            return audio
+        faded = audio.copy()
+        ramp = np.linspace(0.0, 1.0, fade_len, dtype=faded.dtype)
+        faded[:fade_len] *= ramp
+        faded[-fade_len:] *= ramp[::-1]
+        return faded
+
+    @staticmethod
+    def _join_segments(seg_audio, seg_gap, sampling_rate: int, crossfade_ms: int = 0):
+        """Concatenate segments, with an optional equal-power crossfade.
+
+        A5 (Round 3): at code-switch boundaries where no silence gap is
+        requested (gap == 0) and `crossfade_ms` > 0, the tail of the previous
+        segment is overlap-added with the head of the next so the voice
+        doesn't restart cold ("stumble") at the language switch. Boundaries
+        that still ask for a silence gap (sentence/turn ends) keep the gap.
+        """
+        import numpy as np
+
+        if not seg_audio:
+            return np.zeros(0, dtype=np.float32)
+        fade = int(sampling_rate * crossfade_ms / 1000)
+        out = seg_audio[0]
+        for seg, gap in zip(seg_audio[1:], seg_gap[:-1]):
+            if gap > 0:
+                out = np.concatenate([out, np.zeros(int(gap * sampling_rate), dtype=np.float32), seg])
+            elif crossfade_ms > 0 and fade > 1 and len(out) > fade and len(seg) > fade:
+                ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+                blended = out[-fade:] * (1.0 - ramp) + seg[:fade] * ramp
+                out = np.concatenate([out[:-fade], blended, seg[fade:]])
+            else:
+                out = np.concatenate([out, seg])
+        return out
+
+    def _synthesis_plan(
+        self,
+        text: str,
+        max_chars: int,
+        sentence_gap: float,
+        turn_gap: float,
+        segment_gap: float,
+        hard_segment: bool,
+    ) -> list[tuple[str, str, float]]:
+        turns = tts_normalize.split_turns(
+            text, max_chars=max_chars, sentence_gap=sentence_gap, turn_gap=turn_gap
+        ) or [(text, 0.0)]
+        if not hard_segment:
+            return [(segment, tts_normalize.detect_lang(segment), gap) for segment, gap in turns]
+
+        planned: list[tuple[str, str, float]] = []
+        for turn_text, final_gap in turns:
+            lang_segments = segment_by_language(turn_text, max_chars=max_chars)
+            if not lang_segments:
+                continue
+            for i, segment in enumerate(lang_segments):
+                gap = final_gap if i == len(lang_segments) - 1 else segment_gap
+                planned.append((segment.text, segment.lang, gap))
+        return planned
+
+    def synthesize(
+        self,
+        text: str,
+        out_path: str,
+        description: str | None = None,
+        speaker: str = "Rohit",
+        sentence_gap: float = 0.18,
+        turn_gap: float = 0.55,
+        segment_gap: float = 0.22,
+        max_chars: int = 240,
+        hard_segment: bool = True,
+        crossfade_ms: int = 0,
+    ):
+        """
+        text: the transcript to speak (already preprocessed/normalized).
+        description: voice/style description; if None an Indian-accent default
+            naming `speaker` is used.
+        hard_segment: synthesize each language/script run as a separate TTS call.
+        segment_gap: short silence (seconds) between mid-sentence language runs.
+        crossfade_ms: when > 0, code-switch boundaries with a zero gap are
+            overlap-added by this many ms instead of hard-cut (A5). Pair with
+            `--segment-gap 0` to smooth intra-sentence language switches.
+        """
+        import soundfile as sf
+
+        base_description = description or self.default_description(speaker)
+        sampling_rate = self.model.config.sampling_rate
+        segments = self._synthesis_plan(
+            text=text,
+            max_chars=max_chars,
+            sentence_gap=sentence_gap,
+            turn_gap=turn_gap,
+            segment_gap=segment_gap,
+            hard_segment=hard_segment,
+        )
+
+        seg_audio: list = []
+        seg_gap: list = []
+        for i, (segment, lang, gap) in enumerate(segments):
+            desc = base_description
+            if len(segment) <= 45 or any(word in segment.lower() for word in ("point", "sub-clause")):
+                desc = self.short_segment_description(base_description)
+            audio = self._edge_fade(self._generate_array(segment, desc), sampling_rate)
+            seg_audio.append(audio)
+            seg_gap.append(gap if i != len(segments) - 1 else 0.0)
+            print(
+                f"  segment {i + 1}/{len(segments)} "
+                f"(lang={lang}, {len(segment)} chars, gap {gap:.2f}s): {segment[:90]}"
+            )
+
+        full_audio = self._join_segments(seg_audio, seg_gap, sampling_rate, crossfade_ms)
+        sf.write(out_path, full_audio, sampling_rate)
+        return out_path
+
+
+# ------------------------------------------------------------------
+# ENGINE 2 — Your custom FastPitch -> HiFi-GAN stack
+# ------------------------------------------------------------------
+
+class CustomStackEngine:
+    """
+    Placeholder wrapper for your existing FastPitch (text -> mel)
+    -> HiFi-GAN (mel -> audio) pipeline. Fill in with your actual
+    checkpoint loading / inference calls.
+    """
+
+    def __init__(self, checkpoint_dir: str, device: str | None = None):
+        import torch
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.checkpoint_dir = checkpoint_dir
+        print(f"[custom_stack] checkpoint dir set to {checkpoint_dir} (loading not yet wired up)")
+
+    def synthesize(self, text: str, out_path: str, lang: str):
+        if lang is None:
+            raise ValueError(
+                "custom_stack requires --lang (per-language checkpoints, "
+                "no auto-detection like Indic Parler-TTS)"
+            )
+        raise NotImplementedError(
+            "Wire up your FastPitch/HiFi-GAN inference calls here. "
+            f"Would synthesize lang={lang}, text='{text}' -> {out_path}"
+        )
+
+
+# ------------------------------------------------------------------
+# CLI
+# ------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(description="Code-switched Indian language TTS")
+    parser.add_argument(
+        "--engine",
+        choices=["indic_parler", "custom_stack"],
+        default="indic_parler",
+        help="Synthesis backend to use (default: indic_parler)",
+    )
+    parser.add_argument("--text", required=True, help="Text to synthesize (can be code-switched)")
+    parser.add_argument("--out", default="output.wav", help="Output wav path")
+    parser.add_argument(
+        "--lang",
+        default=None,
+        help="Required only for --engine custom_stack (e.g. ta, hi, te, ml). "
+             "Ignored for indic_parler, which auto-detects from text.",
+    )
+    parser.add_argument(
+        "--description",
+        default=None,
+        help="Full voice style description, indic_parler only. Overrides "
+             "--speaker (e.g. \"Divya's voice is calm, Indian accent, very clear audio\").",
+    )
+    parser.add_argument(
+        "--speaker",
+        default="Rohit",
+        help="Named Indian speaker for a consistent Indian accent, indic_parler "
+             "only (e.g. Rohit, Divya, Karan, Leela, Maya, Sita).",
+    )
+    parser.add_argument(
+        "--checkpoint-dir",
+        default="./checkpoints",
+        help="Path to your FastPitch/HiFi-GAN checkpoints, custom_stack only",
+    )
+    parser.add_argument(
+        "--no-expand-acronyms",
+        dest="expand_acronyms",
+        action="store_false",
+        help="Disable spelling out uppercase acronyms (e.g. keep 'KYC' as-is)",
+    )
+    parser.add_argument(
+        "--no-normalize-numbers",
+        dest="normalize_numbers",
+        action="store_false",
+        help="Disable number/currency/date/ID/phone normalization to words",
+    )
+    parser.add_argument(
+        "--letter-sep",
+        default=tts_normalize.LETTER_SEP,
+        help="Separator between spelled-out fallback acronym letters. Default is a space.",
+    )
+    parser.add_argument(
+        "--normalization-lang",
+        choices=["auto", "en", "hi", "ta", "ml", "te", "kn"],
+        default="auto",
+        help="Force number/entity language when script detection is insufficient. "
+             "Default auto uses the surrounding hard segment's script.",
+    )
+    parser.set_defaults(expand_acronyms=True, normalize_numbers=True)
+    parser.add_argument(
+        "--sentence-gap", type=float, default=0.18,
+        help="Silence (s) between ordinary sentences, indic_parler only.",
+    )
+    parser.add_argument(
+        "--turn-gap", type=float, default=0.55,
+        help="Silence (s) after a turn-ending sentence (?/!), indic_parler only.",
+    )
+    parser.add_argument(
+        "--segment-gap", type=float, default=0.22,
+        help="Silence (s) between hard language/script segments, indic_parler only.",
+    )
+    parser.add_argument(
+        "--max-chars", type=int, default=240,
+        help="Max characters per synthesis chunk (avoids muffled long audio).",
+    )
+    parser.add_argument(
+        "--no-hard-segment",
+        dest="hard_segment",
+        action="store_false",
+        help="Disable separate TTS calls at language/script boundaries.",
+    )
+    parser.add_argument(
+        "--crossfade-ms", type=int, default=0,
+        help="Crossfade (ms) at zero-gap code-switch boundaries instead of a "
+             "hard cut, indic_parler only (A5). Pair with --segment-gap 0 to "
+             "smooth intra-sentence language switches (try 50-150).",
+    )
+    parser.add_argument(
+        "--attn-implementation", default=None, choices=["eager", "flash_attention_2"],
+        help="Attention backend, indic_parler only (default: library default).",
+    )
+    parser.set_defaults(hard_segment=True)
+    args = parser.parse_args()
+
+    default_lang = "en" if args.normalization_lang == "auto" else args.normalization_lang
+    text = tts_normalize.preprocess(
+        args.text,
+        expand_acronyms_flag=args.expand_acronyms,
+        normalize_numbers=args.normalize_numbers,
+        letter_sep=args.letter_sep,
+        default_lang=default_lang,
+        segment_before_numbers=args.normalization_lang == "auto",
+    )
+    if text != args.text:
+        print(f"Normalized text:\n  {text}\n")
+
+    start = time.time()
+
+    if args.engine == "indic_parler":
+        engine = IndicParlerEngine(attn_implementation=args.attn_implementation)
+        out_path = engine.synthesize(
+            text,
+            args.out,
+            description=args.description,
+            speaker=args.speaker,
+            sentence_gap=args.sentence_gap,
+            turn_gap=args.turn_gap,
+            segment_gap=args.segment_gap,
+            max_chars=args.max_chars,
+            hard_segment=args.hard_segment,
+            crossfade_ms=args.crossfade_ms,
+        )
+    else:
+        engine = CustomStackEngine(checkpoint_dir=args.checkpoint_dir)
+        out_path = engine.synthesize(text, args.out, lang=args.lang)
+
+    elapsed = time.time() - start
+    print(f"Engine: {args.engine}")
+    print(f"Output: {out_path}")
+    print(f"Time: {elapsed:.2f}s")
+
+
+if __name__ == "__main__":
+    main()

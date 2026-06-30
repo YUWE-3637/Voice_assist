@@ -1,0 +1,34 @@
+__pycache__/
+*.pyc
+.lightning_studio/logs/
+cuda_compat_libs/
+.bash_history
+.wget-hsts
+.env
+.DS_Store
+*.wav
+*.m4a
+samples/
+samples_native/
+bench_audio/
+pipeline_outputs/
+
+# Python tooling / build artifacts
+*.pyo
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Editor / IDE
+.idea/
+.vscode/
+
+.venv/
+.env 
+
+uv.lock
+run_round3_batch_tests.sh
