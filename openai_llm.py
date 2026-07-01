@@ -17,6 +17,10 @@ import os
 import time
 from typing import Generator, Optional
 
+from logging_config import get_logger
+
+log = get_logger(__name__)
+
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a knowledgeable legal and accounting advisor for Indian individuals "

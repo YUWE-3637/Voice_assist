@@ -16,6 +16,7 @@ dependencies = [
     "torchaudio>=2.11.0",
     "transformers>=4.36.2",
     "openai-whisper>=20250625",
+    "numba>=0.61",
     "groq>=1.4.0",
     "openai>=2.43.0",
     "dotenv>=0.9.9",

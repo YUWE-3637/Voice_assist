@@ -35,6 +35,11 @@ try:
 except Exception:
     pass
 
+from logging_config import get_logger, setup_logging
+
+setup_logging()
+log = get_logger(__name__)
+
 OUTPUT_DIR = Path("pipeline_outputs")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 TARGET_SR = 16000  # Whisper's expected rate

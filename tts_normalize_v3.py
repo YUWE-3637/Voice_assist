@@ -20,6 +20,9 @@ import re
 from indic_numtowords import num2words as _inum
 
 from segmenter_v3 import detect_lang, detect_lang_scored, segment_by_language
+from logging_config import get_logger
+
+log = get_logger(__name__)
 
 
 # ------------------------------------------------------------------

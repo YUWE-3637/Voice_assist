@@ -28,6 +28,9 @@ import time
 
 import tts_normalize_v3 as tts_normalize
 from segmenter_v3 import segment_by_language
+from logging_config import get_logger
+
+log = get_logger(__name__)
 
 
 # ------------------------------------------------------------------
@@ -67,14 +70,17 @@ class IndicParlerEngine:
         self.torch = torch
         self.device = device or self._auto_device(torch)
 
-        # fp16 helps on CUDA (matmul-bound) but NOT on Apple MPS, where Parler's
-        # autoregressive decode is dominated by per-step kernel-launch + CPU
-        # fallback overhead (benchmarked: fp16 15.4s vs fp32 14.6s on MPS). So
-        # we keep float32 on MPS/CPU and only use fp16 on CUDA.
+        # Half precision helps on CUDA (matmul-bound) but NOT on Apple MPS, where
+        # Parler's autoregressive decode is dominated by per-step kernel-launch +
+        # CPU fallback overhead (benchmarked: fp16 15.4s vs fp32 14.6s on MPS). So
+        # we keep float32 on MPS/CPU and use bfloat16 on CUDA. bfloat16 (not
+        # float16) is required: Parler mixes Half activations with Float buffers
+        # during generate(), which raises "expected scalar type Float but found
+        # Half" under float16; bfloat16's float32 exponent range avoids this.
         if dtype:
             self.torch_dtype = getattr(torch, dtype)
         elif self.device == "cuda":
-            self.torch_dtype = torch.float16
+            self.torch_dtype = torch.bfloat16
         else:
             self.torch_dtype = torch.float32
 
@@ -145,8 +151,6 @@ class IndicParlerEngine:
         )
 
     def _generate_array(self, segment: str, description: str):
-        import numpy as np
-
         desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
         prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
         generation = self.model.generate(
@@ -155,7 +159,10 @@ class IndicParlerEngine:
             prompt_input_ids=prompt_inputs.input_ids,
             prompt_attention_mask=prompt_inputs.attention_mask,
         )
-        return generation.cpu().numpy().squeeze().astype(np.float32)
+        # Cast to float32 in torch BEFORE .numpy(): NumPy has no bfloat16 dtype,
+        # so converting a bf16/fp16 generation tensor directly raises
+        # "Got unsupported ScalarType BFloat16".
+        return generation.to(self.torch.float32).cpu().numpy().squeeze()
 
     @staticmethod
     def _edge_fade(audio, sampling_rate: int, fade_ms: int = 5):

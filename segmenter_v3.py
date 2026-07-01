@@ -27,6 +27,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from logging_config import get_logger
+
+log = get_logger(__name__)
+
 
 # SCRIPT_RANGES = {
 #     "hi": (0x0900, 0x097F),

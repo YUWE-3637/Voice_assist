@@ -33,6 +33,10 @@ import threading
 
 from performance_monitor import PerformanceMonitor
 from text_chunker import SentenceChunker
+from logging_config import get_logger, setup_logging
+
+setup_logging()
+log = get_logger(__name__)
 
 
 OUTPUT_DIR = Path("pipeline_outputs")
@@ -109,6 +113,7 @@ def _warm_up() -> None:
         WARM["ready"] = True
         WARM["status"] = "Ready ✅"
     except Exception as exc:  # surfaced in the UI banner
+        log.exception("Background warmer failed")
         WARM["error"] = f"{type(exc).__name__}: {exc}"
         WARM["status"] = "Error ❌"
 
@@ -324,6 +329,7 @@ if run and audio_blob is not None:
                 chunk_chars=chunk_chars,
             )
     except Exception as exc:
+        log.exception("Pipeline failed")
         st.error(f"Pipeline failed: {exc}")
         st.stop()
 

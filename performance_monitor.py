@@ -4,6 +4,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from logging_config import get_logger
+
+log = get_logger(__name__)
+
 
 @dataclass
 class TurnMetrics:

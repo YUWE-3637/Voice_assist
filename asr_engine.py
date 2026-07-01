@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import time
+import torch
 from pathlib import Path
 from typing import Optional
 
 import soundfile as sf
+
+from logging_config import get_logger
+
+log = get_logger(__name__)
 
 
 # Phrases Whisper notoriously hallucinates from silence/noise (it memorized them
@@ -48,7 +53,7 @@ class WhisperASR:
         self.model = whisper.load_model(model_name, device=device)
         # fp16 is much faster on CUDA; MPS/CPU need fp32 (fp16 there is slow/unstable).
         try:
-            self._fp16 = next(self.model.parameters()).device.type == "cuda"
+            self._fp16 = False  # forced off: T4 + this torch build promotes fp16->bf16 internally
         except StopIteration:
             self._fp16 = False
 
@@ -64,7 +69,7 @@ class WhisperASR:
         audio = whisper.load_audio(str(audio_path))
         audio = whisper.pad_or_trim(audio)
         n_mels = getattr(self.model.dims, "n_mels", 80)
-        mel = whisper.log_mel_spectrogram(audio, n_mels=n_mels).to(self.model.device)
+        mel = whisper.log_mel_spectrogram(audio, n_mels=n_mels).to(self.model.device, dtype=torch.float32)
         _, probs = self.model.detect_language(mel)
         return max(self.allowed_languages, key=lambda lang: probs.get(lang, 0.0))
 
@@ -78,7 +83,7 @@ class WhisperASR:
                 language = None  # fall back to Whisper's own detection
         # condition_on_previous_text=False stops the runaway repetition/hallucination
         # Whisper produces on noisy or near-silent input (each turn is independent anyway).
-        result = self.model.transcribe(
+        result = self.model.float().transcribe(
             str(audio_path),
             language=language,
             fp16=self._fp16,

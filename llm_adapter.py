@@ -8,6 +8,10 @@ import time
 from pathlib import Path
 from typing import Generator, Optional
 
+from logging_config import get_logger
+
+log = get_logger(__name__)
+
 
 PROJECTS_DIR = Path(__file__).resolve().parents[1]
 VOICEAI_PIPELINE2_DIR = PROJECTS_DIR / "VoiceAI_Pipeline2"

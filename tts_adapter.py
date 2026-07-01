@@ -8,6 +8,9 @@ import soundfile as sf
 
 import tts_normalize_v3 as tts_normalize
 from code_switch_tts_v3 import IndicParlerEngine
+from logging_config import get_logger
+
+log = get_logger(__name__)
 
 
 class CodeSwitchTTS:
