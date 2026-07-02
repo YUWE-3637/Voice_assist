@@ -51,6 +51,7 @@ class WhisperASR:
         self.model_name = model_name
         self.allowed_languages = allowed_languages
         self.model = whisper.load_model(model_name, device=device)
+        self.model.eval()  # disable dropout etc.; each transcribe() is pure inference
         # fp16 is much faster on CUDA; MPS/CPU need fp32 (fp16 there is slow/unstable).
         try:
             self._fp16 = False  # forced off: T4 + this torch build promotes fp16->bf16 internally
@@ -70,7 +71,8 @@ class WhisperASR:
         audio = whisper.pad_or_trim(audio)
         n_mels = getattr(self.model.dims, "n_mels", 80)
         mel = whisper.log_mel_spectrogram(audio, n_mels=n_mels).to(self.model.device, dtype=torch.float32)
-        _, probs = self.model.detect_language(mel)
+        with torch.inference_mode():
+            _, probs = self.model.detect_language(mel)
         return max(self.allowed_languages, key=lambda lang: probs.get(lang, 0.0))
 
     def transcribe(self, audio_path: Path, language: Optional[str] = None) -> tuple[str, float, float]:
@@ -83,14 +85,17 @@ class WhisperASR:
                 language = None  # fall back to Whisper's own detection
         # condition_on_previous_text=False stops the runaway repetition/hallucination
         # Whisper produces on noisy or near-silent input (each turn is independent anyway).
-        result = self.model.float().transcribe(
-            str(audio_path),
-            language=language,
-            fp16=self._fp16,
-            condition_on_previous_text=False,
-            no_speech_threshold=0.6,
-            logprob_threshold=-1.0,
-        )
+        # inference_mode() drops autograd tracking for lower latency/memory; .float() is
+        # kept deliberately (fixes a bf16 dtype conflict — see git history).
+        with torch.inference_mode():
+            result = self.model.float().transcribe(
+                str(audio_path),
+                language=language,
+                fp16=self._fp16,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.6,
+                logprob_threshold=-1.0,
+            )
         elapsed = time.perf_counter() - start
         text = (result.get("text") or "").strip()
 

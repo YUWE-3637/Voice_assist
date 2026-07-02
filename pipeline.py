@@ -47,6 +47,10 @@ def build_llm(args: argparse.Namespace):
         kwargs = {"model": args.openai_model, "window_size": args.window_size}
         if getattr(args, "system_prompt", None):
             kwargs["system_prompt"] = args.system_prompt
+        for attr in ("temperature", "top_p", "max_tokens"):
+            val = getattr(args, f"llm_{attr}", None)
+            if val is not None:
+                kwargs[attr] = val
         return OpenAIChat(**kwargs)
     if backend == "echo":
         from openai_llm import EchoLLM
@@ -174,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--openai-model", default=os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini"),
                         help="OpenAI model id when --llm-backend openai")
     parser.add_argument("--system-prompt", default=None, help="Override the LLM system prompt (openai backend)")
+    parser.add_argument("--llm-temperature", type=float, default=None, help="OpenAI sampling temperature (openai backend; lower = more consistent)")
+    parser.add_argument("--llm-top-p", type=float, default=None, help="OpenAI nucleus sampling top_p (openai backend)")
+    parser.add_argument("--llm-max-tokens", type=int, default=None, help="Max tokens per OpenAI reply (openai backend; caps reply length)")
     parser.add_argument("--llm-model", default="8b", help="VoiceAI_Pipeline2 LLM model key (external backend): 8b/70b/scout/openai")
     parser.add_argument("--window-size", type=int, default=10, help="LLM sliding memory window in turns")
     parser.add_argument("--speaker", default="Rohit", help="Indic Parler speaker/style name")

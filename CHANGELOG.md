@@ -3,6 +3,60 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-02
+
+### Perf: run Whisper ASR under `eval()` + `inference_mode()`
+- **Files:** `asr_engine.py`
+- **What:** In `WhisperASR.__init__`, call `self.model.eval()` after
+  `whisper.load_model(...)`. Wrapped the `model.transcribe(...)` call in
+  `transcribe()` and the `model.detect_language(...)` call in
+  `_detect_allowed_language()` in `torch.inference_mode()`. The deliberate
+  `.float()` cast and `_fp16 = False` (the earlier bf16 dtype-conflict fix) were
+  left untouched.
+- **Why:** Transcription is pure inference, but the model was running with
+  autograd tracking and training-mode module state. `eval()` + `inference_mode()`
+  drop gradient bookkeeping and disable dropout, cutting per-utterance latency and
+  VRAM with no change to output.
+
+### Perf: run Parler-TTS synthesis under `eval()` + `inference_mode()`
+- **Files:** `code_switch_tts_v3.py`
+- **What:** In `IndicParlerEngine.__init__`, call `self.model.eval()` once after
+  the model loads. Wrapped the tokenization + `model.generate(...)` body of
+  `_generate_array()` in `self.torch.inference_mode()` (the float32 downcast +
+  `.numpy()` stays outside the block).
+- **Why:** The autoregressive TTS decode was running in training mode (dropout
+  active -> non-deterministic, slightly noisier audio) and with autograd graphs
+  retained (~2x activation memory, extra latency). `eval()` makes repeated
+  synthesis of the same text deterministic; `inference_mode()` reclaims the memory
+  and speed. No change to voice/description conditioning.
+
+### Improvement: OpenAI LLM sampling + timeout controls
+- **Files:** `openai_llm.py`, `pipeline.py`
+- **What:** Added `temperature` (default `0.5`), `top_p` (`0.9`), `max_tokens`
+  (`256`), and `request_timeout` (`30.0s`) parameters to `OpenAIChat.__init__` and
+  passed them to `client.chat.completions.create(...)`. Exposed the first three on
+  the pipeline CLI as `--llm-temperature`, `--llm-top-p`, `--llm-max-tokens`
+  (default `None` -> falls back to the constructor defaults), plumbed via
+  `build_llm`.
+- **Why:** The call previously used API defaults (temperature 1.0, no length cap,
+  no timeout). For a legal/accounting advisor a lower temperature keeps answers
+  consistent and on-topic; `max_tokens` caps reply length so downstream TTS isn't
+  waiting on a long ramble; `request_timeout` prevents a stalled stream from
+  hanging the turn indefinitely.
+
+### Chore: pin torch to the shared CUDA 12.4 build
+- **Files:** `pyproject.toml`
+- **What:** Pinned `torch==2.6.0` / `torchaudio==2.6.0` (were `>=2.12.0` /
+  `>=2.11.0`) sourced from an explicit `pytorch-cu124` index
+  (`https://download.pytorch.org/whl/cu124`); switched the `dotenv` dependency to
+  `python-dotenv>=1.2.2` (the package actually imported as `dotenv`); added a
+  `dev` dependency group with `ninja` + `wheel` (needed for building
+  flash-attention from source).
+- **Why:** The project's `.venv` now points at the shared `/shared/zolvit-env`
+  environment built around torch 2.6.0+cu124 on the RTX 4090. The previous
+  `torch>=2.12` floor pulled an incompatible cu130 build; pinning to the shared
+  build keeps `uv sync`/`uv run` from fighting the shared environment.
+
 ## 2026-06-30
 
 ### Improvement: log full pipeline traceback to terminal

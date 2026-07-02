@@ -49,6 +49,10 @@ class OpenAIChat:
         model: str = "gpt-4o-mini",
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         window_size: int = 10,
+        temperature: float = 0.5,
+        top_p: float = 0.9,
+        max_tokens: int = 256,
+        request_timeout: float = 30.0,
     ) -> None:
         try:
             from openai import OpenAI
@@ -68,6 +72,13 @@ class OpenAIChat:
         self.model = model
         self.system_prompt = system_prompt
         self.window_size = window_size
+        # Sampling: lower temperature/top_p keeps an advisor's answers consistent
+        # and on-topic; max_tokens caps reply length so TTS doesn't wait on a long
+        # ramble. request_timeout stops a stalled stream from hanging the turn.
+        self.temperature = temperature
+        self.top_p = top_p
+        self.max_tokens = max_tokens
+        self.request_timeout = request_timeout
         self.history: list[dict[str, str]] = []
         self._cache: dict[str, str] = {}  # exact (model+messages) -> full reply
 
@@ -111,6 +122,10 @@ class OpenAIChat:
                 model=self.model,
                 messages=messages,
                 stream=True,
+                temperature=self.temperature,
+                top_p=self.top_p,
+                max_tokens=self.max_tokens,
+                timeout=self.request_timeout,
             )
             for event in stream:
                 if not event.choices:

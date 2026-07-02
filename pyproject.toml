@@ -12,14 +12,14 @@ dependencies = [
     "parler-tts",
     "seaborn>=0.13.2",
     "soundfile>=0.13.1",
-    "torch>=2.12.0",
-    "torchaudio>=2.11.0",
+    "torch==2.6.0",
+    "torchaudio==2.6.0",
     "transformers>=4.36.2",
     "openai-whisper>=20250625",
     "numba>=0.61",
     "groq>=1.4.0",
     "openai>=2.43.0",
-    "dotenv>=0.9.9",
+    "python-dotenv>=1.2.2",
     "sounddevice>=0.5.5",
     "ffmpeg>=1.4",
     "streamlit>=1.31",
@@ -29,3 +29,16 @@ dependencies = [
 
 [tool.uv.sources]
 parler-tts = { git = "https://github.com/huggingface/parler-tts.git" }
+torch = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "ninja>=1.13.0",
+    "wheel>=0.47.0",
+]

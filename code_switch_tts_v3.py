@@ -116,6 +116,7 @@ class IndicParlerEngine:
                 print(f"  attn={attn} unavailable ({type(exc).__name__}); trying next…")
         if self.model is None:
             raise last_err
+        self.model.eval()  # inference only: disables dropout so synthesis is deterministic
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.description_tokenizer = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
 
@@ -151,14 +152,17 @@ class IndicParlerEngine:
         )
 
     def _generate_array(self, segment: str, description: str):
-        desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
-        prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
-        generation = self.model.generate(
-            input_ids=desc_inputs.input_ids,
-            attention_mask=desc_inputs.attention_mask,
-            prompt_input_ids=prompt_inputs.input_ids,
-            prompt_attention_mask=prompt_inputs.attention_mask,
-        )
+        # inference_mode() drops autograd tracking: lower latency and ~half the
+        # activation memory for this autoregressive decode on CUDA.
+        with self.torch.inference_mode():
+            desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
+            prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
+            generation = self.model.generate(
+                input_ids=desc_inputs.input_ids,
+                attention_mask=desc_inputs.attention_mask,
+                prompt_input_ids=prompt_inputs.input_ids,
+                prompt_attention_mask=prompt_inputs.attention_mask,
+            )
         # Cast to float32 in torch BEFORE .numpy(): NumPy has no bfloat16 dtype,
         # so converting a bf16/fp16 generation tensor directly raises
         # "Got unsupported ScalarType BFloat16".
