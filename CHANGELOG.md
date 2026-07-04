@@ -5,6 +5,27 @@ the date, the files touched, what changed, and why.
 
 ## 2026-07-04
 
+### Improvement: system prompt wasn't producing natural Tanglish/code-switched register
+- **Files:** `openai_llm.py`
+- **What:** Added an explicit rule to `DEFAULT_SYSTEM_PROMPT` — transliterate
+  business/tech/everyday English words into the native script rather than
+  translating to formal native-language equivalents (e.g. Tamil "company" ->
+  "கம்பெனி", not "நிறுவனம்") — plus a concrete few-shot example pairing a real
+  user question with a "good" heavily-transliterated, conversational reply and
+  a "bad" formal/translated reply to explicitly avoid.
+- **Why:** Reported: asked a Tamil business question conversationally
+  ("company puthusa arambika..."), got back a correctly-transcribed ASR
+  result but a stiff, government-notice-style LLM reply (பதிவு, ஆவணங்கள்,
+  சான்றிதழ்கள்) instead of natural spoken Tanglish (பிசினஸ், டாக்குமெண்ட்,
+  பார்ட்னர்). The existing prompt's abstract instruction ("code-switch
+  naturally") wasn't enough to reliably steer the specific register/density
+  of code-switching wanted — LLMs default to "correct" formal translations
+  for domain terms without a concrete anchor. Verified with a real API call
+  using the user's exact reported question: the new prompt produces a reply
+  opening with "சிம்பிளா சொல்லணும்னா" and using கம்பெனிக்கு/பிசினஸ்/பார்ட்னரா
+  throughout, closely matching the requested style — a dramatic improvement
+  over the pre-fix formal-Tamil output.
+
 ### Fix: `flash_attention_2` crashed with "T5EncoderModel does not support Flash Attention 2.0"
 - **Files:** `code_switch_tts_v3.py`
 - **What:** `IndicParlerEngine.__init__` now requests `flash_attention_2` as a
