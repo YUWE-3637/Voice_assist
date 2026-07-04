@@ -301,22 +301,51 @@ class IndicParlerEngine:
             hard_segment=hard_segment,
         )
 
+        # Voice continuity: a short embedded segment in a different language
+        # (e.g. an English acronym like "GST" inside an otherwise-Tamil
+        # sentence) keeps the surrounding sentence's DOMINANT-language speaker
+        # instead of switching to a different named voice for just that one
+        # word — resolving every segment independently made the voice
+        # flip-flop between speakers on every short code-switch interjection,
+        # which sounds broken rather than natural code-switching. Only short
+        # segments borrow the dominant voice; a genuinely long run in another
+        # language still gets its own correctly-matched speaker. The model
+        # still reads each segment's actual text/script — this only changes
+        # which named voice/accent narrates it.
+        # Segment COUNT is the primary signal, not character count: acronym
+        # expansion ("GST" -> "jee ess tee") can make a short embedded English
+        # term outweigh the surrounding native-language words by raw length,
+        # which would otherwise misidentify a mostly-Hindi/Tamil sentence as
+        # dominant-English just because one acronym expanded to more letters.
+        # Character count is only the tiebreaker when segment counts are equal.
+        lang_seg_counts: dict[str, int] = {}
+        lang_char_totals: dict[str, int] = {}
+        for segment, lang, _gap in segments:
+            lang_seg_counts[lang] = lang_seg_counts.get(lang, 0) + 1
+            lang_char_totals[lang] = lang_char_totals.get(lang, 0) + len(segment)
+        dominant_lang = (
+            max(lang_seg_counts, key=lambda l: (lang_seg_counts[l], lang_char_totals[l]))
+            if lang_seg_counts else FALLBACK_LANG
+        )
+
         seg_audio: list = []
         seg_gap: list = []
         for i, (segment, lang, gap) in enumerate(segments):
+            is_short = len(segment) <= 45 or any(word in segment.lower() for word in ("point", "sub-clause"))
+            speaker_lang = dominant_lang if (is_short and lang != dominant_lang) else lang
             if description:
                 base_description = description
             else:
-                base_description = self.resolve_speaker(lang, gender)["description"]
+                base_description = self.resolve_speaker(speaker_lang, gender)["description"]
             desc = base_description
-            if len(segment) <= 45 or any(word in segment.lower() for word in ("point", "sub-clause")):
+            if is_short:
                 desc = self.short_segment_description(base_description)
             audio = self._edge_fade(self._generate_array(segment, desc), sampling_rate)
             seg_audio.append(audio)
             seg_gap.append(gap if i != len(segments) - 1 else 0.0)
             print(
                 f"  segment {i + 1}/{len(segments)} "
-                f"(lang={lang}, {len(segment)} chars, gap {gap:.2f}s): {segment[:90]}"
+                f"(lang={lang}, voice={speaker_lang}, {len(segment)} chars, gap {gap:.2f}s): {segment[:90]}"
             )
 
         full_audio = self._join_segments(seg_audio, seg_gap, sampling_rate, crossfade_ms)

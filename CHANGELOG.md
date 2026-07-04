@@ -5,6 +5,88 @@ the date, the files touched, what changed, and why.
 
 ## 2026-07-04
 
+### Fix: code-switched sentences flip-flopped between named voices
+- **Files:** `code_switch_tts_v3.py`
+- **What:** In `IndicParlerEngine.synthesize()`, compute a per-utterance
+  `dominant_lang` (majority by segment count, character count as tiebreaker —
+  not character count alone, since acronym expansion like "GST" -> "jee ess
+  tee" can make a short embedded English term outweigh the surrounding native
+  words by raw length). Short segments (the existing `<=45` char heuristic)
+  whose own detected language differs from `dominant_lang` now resolve their
+  speaker against `dominant_lang` instead of their own language. Long runs in
+  another language are unaffected and still get their own correct speaker.
+- **Why:** Reported as "code-switching fails" going from an English word to
+  an Indian language. Root cause (confirmed by dry-running the resolution
+  logic with no model loaded — no exception anywhere): every segment resolved
+  its speaker independently, so a short embedded English acronym/word (very
+  common in code-switched Indian speech — "GST", "KYC") switched to a
+  completely different named voice (e.g. Mary) mid-sentence and back to the
+  Indic speaker, sounding broken rather than like natural code-switching.
+  Verified fixed against several real mixed Tamil/Hindi/English sentences: all
+  now resolve to a single consistent voice throughout.
+
+### Feature: Groq LLM backend
+- **Files (new):** `groq_llm.py`
+- **Files (edited):** `pipeline.py`, `streamlit_app.py`
+- **What:** Added `GroqChat`, mirroring `OpenAIChat`'s interface, using the
+  (already-installed) `groq` SDK — OpenAI-compatible, so the implementation is
+  nearly identical. Reads `OPEN_SOURCE_VALIDATION_AGENT_API_KEY` (falls back
+  to `GROQ_API_KEY`) from `.env`. Model presets `8b`/`70b`/`scout` map to
+  `llama-3.1-8b-instant` / `llama-3.3-70b-versatile` /
+  `meta-llama/llama-4-scout-17b-16e-instruct` — verified live against Groq's
+  `/models` endpoint, not guessed. Wired into `pipeline.py` as
+  `--llm-backend groq` / `--groq-model`, and into `streamlit_app.py`'s
+  Backend radio (with a warning if no Groq key is present).
+- **Why:** User added a Groq API key but no working code path used it — the
+  `groq` SDK was installed but only reachable through the external
+  `VoiceAI_Pipeline2` backend, which needs a sibling repo that isn't present
+  here. This backend is self-contained, needing nothing but the key. Verified
+  with a real streaming call before wiring it in.
+
+### Fix: Whisper could transcribe spoken Hindi using Urdu script
+- **Files:** `streamlit_app.py`, `pipeline.py`
+- **What:** Both now pass `allowed_languages=set(speakers.json keys)` to
+  `WhisperASR` (via a new `_asr_allowed_languages()` helper in
+  `streamlit_app.py`), constraining Whisper's language auto-detection to
+  languages this app can actually voice.
+- **Why:** Reported: spoke Hindi, transcript came out in Urdu script. Root
+  cause: `WhisperASR.allowed_languages` — the class's own built-in safeguard
+  against exactly this (Hindi/Urdu are phonetically close; Whisper supports
+  both as separate codes) — was never actually passed in either entrypoint,
+  so Whisper's unconstrained detection was free to pick either. `ur` isn't in
+  `speakers.json` (AI4Bharat's model has no Urdu speakers), so constraining to
+  the registry's languages also means detection can no longer land on `ur` at
+  all. `live_assistant.py` already did this correctly (separate hardcoded
+  set) — it wasn't touched. Note: an already-running Streamlit/pipeline
+  process won't pick this up until restarted (models are cached per-process).
+
+### Fix: TTS voice/gender display showed the requested gender, not the actual one
+- **Files:** `streamlit_app.py`
+- **What:** `resolve_display_speaker()` now returns `(lang, name, actual_gender,
+  fell_back)` instead of just `(lang, name)`. The per-turn display and
+  conversation history now show the gender that was actually used, and call
+  out explicitly when a fallback happened (e.g. "no male speaker for this
+  language, fell back to English female").
+- **Why:** Reported: selected "male", got a reply voiced by "Mary" labeled
+  "(ur, male)" — Mary is the English female fallback speaker; the label was
+  simply wrong, showing the originally-*requested* gender instead of the
+  gender the resolved speaker actually has. Not a synthesis bug — `ur` has no
+  entry in `speakers.json` at all (AI4Bharat's model has no Urdu speakers), so
+  falling back to English female was always correct behavior; only the label
+  was misleading.
+
+### Fix: `run_commands.py` referenced non-existent files
+- **Files:** `run_commands.py`
+- **What:** `--llm` and `--tts` ran `python llm_engine.py` / `python
+  tts_engine.py`, neither of which exists in this repo. Replaced with
+  `--pipeline` (runs the real orchestrator, `pipeline.py`) and fixed `--tts`
+  to point at `code_switch_tts_v3.py` (which does have a working standalone
+  CLI). Extra CLI args now forward through via `parse_known_args()`, so e.g.
+  `--tts --text "..." --gender male` reaches the underlying script correctly.
+  Removed `--asr`/standalone-LLM options since no standalone equivalent exists
+  for those in this codebase.
+- **Why:** Two of the four flags always failed with a file-not-found error.
+
 ### Feature: gender-based speaker selection replaces per-name dropdown
 - **Files (new):** `speakers.json`
 - **Files (edited):** `code_switch_tts_v3.py`, `tts_adapter.py`, `pipeline.py`,

@@ -86,13 +86,26 @@ WARM = {"status": "starting", "ready": False, "error": None,
         "greeting_wav": None, "filler_wav": None}
 
 
+def _asr_allowed_languages() -> set[str]:
+    """Languages Whisper's auto-detect is constrained to.
+
+    Derived from speakers.json (the languages this app can actually voice)
+    rather than a second hardcoded list, so they can't drift out of sync.
+    Constraining detection matters: unconstrained, Whisper can transcribe
+    spoken Hindi using Urdu script (the two are phonetically close and Whisper
+    supports both as separate language/script codes) — restricting the
+    candidate set to what we actually support forces the correct one.
+    """
+    return set(load_speakers_registry().keys())
+
+
 def _get_asr(model_name: str, device: str | None):
     key = ("asr", model_name, device)
     with _CACHE_LOCK:
         if key in _CACHE:
             return _CACHE[key]
     from asr_engine import WhisperASR
-    obj = WhisperASR(model_name=model_name, device=device or None)
+    obj = WhisperASR(model_name=model_name, device=device or None, allowed_languages=_asr_allowed_languages())
     with _CACHE_LOCK:
         _CACHE[key] = obj
     return obj
@@ -149,6 +162,13 @@ def load_openai_llm(model: str, system_prompt: str):
     return OpenAIChat(model=model, system_prompt=system_prompt)
 
 
+@st.cache_resource(show_spinner="Connecting Groq backend…")
+def load_groq_llm(model: str, system_prompt: str):
+    from groq_llm import GroqChat
+
+    return GroqChat(model=model, system_prompt=system_prompt)
+
+
 def get_echo_llm():
     from openai_llm import EchoLLM
 
@@ -183,17 +203,27 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.25) -> Path | None:
     return out
 
 
-def resolve_display_speaker(text: str, gender: str) -> tuple[str, str]:
-    """Best-effort (language, speaker name) the TTS engine will use for `text`.
+def resolve_display_speaker(text: str, gender: str) -> tuple[str, str, str, bool]:
+    """Best-effort (language, speaker name, actual gender, fell_back) the TTS
+    engine will use for `text`.
 
     Synthesis itself resolves per-segment for code-switched text; this is a
     single approximation (primary detected language of the whole reply) purely
-    for the "what voice was used" display.
+    for the "what voice was used" display. Returns the ACTUAL gender used —
+    not necessarily the one requested, since a language without a speaker for
+    the requested gender falls back to the English female speaker (e.g. `ur`
+    has no speaker in the registry at all, so a "male" request there resolves
+    to Mary, who is female).
     """
     registry = load_speakers_registry()
     lang = detect_lang(text) if text else FALLBACK_LANG
-    entry = registry.get(lang, {}).get(gender) or registry.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
-    return lang, (entry["name"] if entry else "unknown")
+    entry = registry.get(lang, {}).get(gender)
+    if entry is not None:
+        return lang, entry["name"], gender, False
+    entry = registry.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
+    if entry is not None:
+        return FALLBACK_LANG, entry["name"], FALLBACK_GENDER, True
+    return lang, "unknown", gender, True
 
 
 def run_turn(
@@ -316,24 +346,41 @@ with st.sidebar:
         default_model = os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini")
         llm_backend = st.radio(
             "Backend",
-            ["OpenAI", "Echo (ASR+TTS only)", "External VoiceAI_Pipeline2"],
+            ["OpenAI", "Groq", "Echo (ASR+TTS only)", "External VoiceAI_Pipeline2"],
             index=0,
             help="OpenAI uses VALIDATION_AGENT_API_KEY from .env — the default, "
-                 "recommended choice. Echo skips the LLM entirely, replying with "
-                 "the transcript verbatim, to benchmark ASR+TTS in isolation. "
+                 "recommended choice. Groq uses OPEN_SOURCE_VALIDATION_AGENT_API_KEY "
+                 "(or GROQ_API_KEY) — fast and self-contained, no sibling repo "
+                 "needed. Echo skips the LLM entirely, replying with the "
+                 "transcript verbatim, to benchmark ASR+TTS in isolation. "
                  "External requires a sibling ../VoiceAI_Pipeline2 checkout — "
                  "only pick this if you have that repo; otherwise it will fail.",
         )
+        if llm_backend == "Groq" and not (
+            os.getenv("OPEN_SOURCE_VALIDATION_AGENT_API_KEY") or os.getenv("GROQ_API_KEY")
+        ):
+            st.warning(
+                "No Groq key found. Set OPEN_SOURCE_VALIDATION_AGENT_API_KEY "
+                "(or GROQ_API_KEY) in .env — this backend will fail otherwise."
+            )
         if llm_backend == "External VoiceAI_Pipeline2":
             from pathlib import Path as _P
             if not (_P(__file__).resolve().parents[1] / "VoiceAI_Pipeline2").exists():
                 st.warning(
                     "../VoiceAI_Pipeline2 was not found next to this project. "
-                    "This backend will fail — pick OpenAI or Echo instead."
+                    "This backend will fail — pick OpenAI, Groq, or Echo instead."
                 )
         openai_model = st.text_input(
             "OpenAI model", value=default_model,
-            help="Any OpenAI chat-completions model id, e.g. gpt-4o-mini, gpt-4o.",
+            help="Any OpenAI chat-completions model id, e.g. gpt-4o-mini, gpt-4o. "
+                 "Only used when Backend is OpenAI.",
+        )
+        groq_model = st.selectbox(
+            "Groq model", ["70b", "8b", "scout"], index=0,
+            help="70b = llama-3.3-70b-versatile (best quality). "
+                 "8b = llama-3.1-8b-instant (fastest). "
+                 "scout = meta-llama/llama-4-scout-17b-16e-instruct. "
+                 "Only used when Backend is Groq.",
         )
         system_prompt = st.text_area(
             "System prompt",
@@ -420,6 +467,8 @@ if run and audio_blob is not None:
 
         if llm_backend == "OpenAI":
             llm = load_openai_llm(openai_model, system_prompt)
+        elif llm_backend == "Groq":
+            llm = load_groq_llm(groq_model, system_prompt)
         elif llm_backend.startswith("Echo"):
             llm = get_echo_llm()
         else:
@@ -463,11 +512,14 @@ if run and audio_blob is not None:
         for e in m.errors:
             st.warning(e)
 
-    turn_lang, turn_speaker = (None, None)
+    turn_lang, turn_speaker, turn_actual_gender, turn_fell_back = (None, None, gender, False)
     if wavs:
-        turn_lang, turn_speaker = resolve_display_speaker(reply, gender)
+        turn_lang, turn_speaker, turn_actual_gender, turn_fell_back = resolve_display_speaker(reply, gender)
         merged = merge_wavs(wavs)
-        st.markdown(f"**Synthesized speech (TTS)** — voice: `{turn_speaker}` ({turn_lang}, {gender})")
+        voice_line = f"**Synthesized speech (TTS)** — voice: `{turn_speaker}` ({turn_lang}, {turn_actual_gender})"
+        if turn_fell_back:
+            voice_line += f" — *no {gender} speaker for this language, fell back to English {turn_actual_gender}*"
+        st.markdown(voice_line)
         if merged:
             st.audio(str(merged))
         with st.expander(f"Per-chunk audio ({len(wavs)} chunks)"):
@@ -496,6 +548,8 @@ if run and audio_blob is not None:
         "transcript": transcript,
         "reply": reply,
         "gender": gender,
+        "actual_gender": turn_actual_gender,
+        "fell_back": turn_fell_back,
         "lang": turn_lang,
         "speaker": turn_speaker,
         "e2e_s": round(m.end_to_end_sec, 2),
@@ -503,7 +557,9 @@ if run and audio_blob is not None:
 
     st.session_state.runs.append({
         "whisper": whisper_model,
-        "llm": openai_model if llm_backend == "OpenAI" else llm_backend,
+        "llm": openai_model if llm_backend == "OpenAI" else (
+            f"groq/{groq_model}" if llm_backend == "Groq" else llm_backend
+        ),
         "gender": gender,
         "voice": turn_speaker,
         "audio_s": round(m.audio_duration_sec, 2),
@@ -521,7 +577,12 @@ if run and audio_blob is not None:
 if st.session_state.conversation:
     st.subheader("Conversation history")
     for turn in reversed(st.session_state.conversation):
-        voice_note = f"{turn['speaker']} · {turn['lang']}, {turn['gender']}" if turn["speaker"] else "n/a"
+        if turn["speaker"]:
+            voice_note = f"{turn['speaker']} · {turn['lang']}, {turn['actual_gender']}"
+            if turn.get("fell_back"):
+                voice_note += f" (requested {turn['gender']}, no match — fell back)"
+        else:
+            voice_note = "n/a"
         with st.expander(f"{turn['time']} — {turn['transcript'][:60] or '[no speech]'}", expanded=False):
             st.markdown(f"**You said:** {turn['transcript'] or '_[empty]_'}")
             st.markdown(f"**Assistant:** {turn['reply'] or '_[empty]_'}")

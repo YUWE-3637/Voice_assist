@@ -24,6 +24,7 @@ except Exception:
 
 from asr_engine import WhisperASR
 from audio_io import AudioIO
+from code_switch_tts_v3 import load_speakers_registry
 from performance_monitor import PerformanceMonitor
 from text_chunker import SentenceChunker
 from tts_adapter import CodeSwitchTTS
@@ -35,8 +36,10 @@ log = logging.getLogger("voice_pipeline")
 def build_llm(args: argparse.Namespace):
     """Construct the LLM backend selected on the CLI.
 
-    openai   -> OpenAIChat (VALIDATION_AGENT_API_KEY in .env) — default, since
-                the external VoiceAI_Pipeline2/Groq engine is often absent.
+    openai   -> OpenAIChat (VALIDATION_AGENT_API_KEY in .env) — default.
+    groq     -> GroqChat (OPEN_SOURCE_VALIDATION_AGENT_API_KEY / GROQ_API_KEY
+                in .env) — fast, low-cost alternative; self-contained (does
+                NOT need the external VoiceAI_Pipeline2 repo).
     external -> the original VoiceAI_Pipeline2 llm_engine adapter.
     echo     -> repeats the transcript (ASR+TTS only, no LLM).
     """
@@ -52,6 +55,17 @@ def build_llm(args: argparse.Namespace):
             if val is not None:
                 kwargs[attr] = val
         return OpenAIChat(**kwargs)
+    if backend == "groq":
+        from groq_llm import GroqChat
+
+        kwargs = {"model": args.groq_model, "window_size": args.window_size}
+        if getattr(args, "system_prompt", None):
+            kwargs["system_prompt"] = args.system_prompt
+        for attr in ("temperature", "top_p", "max_tokens"):
+            val = getattr(args, f"llm_{attr}", None)
+            if val is not None:
+                kwargs[attr] = val
+        return GroqChat(**kwargs)
     if backend == "echo":
         from openai_llm import EchoLLM
 
@@ -63,7 +77,14 @@ def build_llm(args: argparse.Namespace):
 
 class VoiceAssistantPipeline:
     def __init__(self, args: argparse.Namespace) -> None:
-        self.asr = WhisperASR(model_name=args.whisper_model, device=args.whisper_device)
+        # Constrain auto-detection to languages we can actually voice (speakers.json)
+        # instead of Whisper's full language list — unconstrained, Whisper can
+        # transcribe spoken Hindi using Urdu script (phonetically close, both
+        # supported as separate codes).
+        self.asr = WhisperASR(
+            model_name=args.whisper_model, device=args.whisper_device,
+            allowed_languages=set(load_speakers_registry().keys()),
+        )
         self.llm = build_llm(args)
         self.tts = CodeSwitchTTS(
             gender=args.gender,
@@ -173,14 +194,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--whisper-model", default="large-v3", help="Whisper model name")
     parser.add_argument("--whisper-device", default=None, help="Whisper device override, e.g. cpu/cuda/mps")
     parser.add_argument("--asr-language", default=None, help="Optional Whisper language hint, e.g. en/hi/ta")
-    parser.add_argument("--llm-backend", choices=["openai", "external", "echo"], default="openai",
-                        help="LLM backend: openai (VALIDATION_AGENT_API_KEY), external (VoiceAI_Pipeline2/Groq), echo")
+    parser.add_argument("--llm-backend", choices=["openai", "groq", "external", "echo"], default="openai",
+                        help="LLM backend: openai (VALIDATION_AGENT_API_KEY), groq "
+                             "(OPEN_SOURCE_VALIDATION_AGENT_API_KEY/GROQ_API_KEY, self-contained), "
+                             "external (needs the sibling VoiceAI_Pipeline2 repo), echo")
     parser.add_argument("--openai-model", default=os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini"),
                         help="OpenAI model id when --llm-backend openai")
-    parser.add_argument("--system-prompt", default=None, help="Override the LLM system prompt (openai backend)")
-    parser.add_argument("--llm-temperature", type=float, default=None, help="OpenAI sampling temperature (openai backend; lower = more consistent)")
-    parser.add_argument("--llm-top-p", type=float, default=None, help="OpenAI nucleus sampling top_p (openai backend)")
-    parser.add_argument("--llm-max-tokens", type=int, default=None, help="Max tokens per OpenAI reply (openai backend; caps reply length)")
+    parser.add_argument("--groq-model", default="70b",
+                        help="Groq model when --llm-backend groq: 8b/70b/scout preset, or any full Groq model id")
+    parser.add_argument("--system-prompt", default=None, help="Override the LLM system prompt (openai/groq backends)")
+    parser.add_argument("--llm-temperature", type=float, default=None, help="Sampling temperature (openai/groq backends; lower = more consistent)")
+    parser.add_argument("--llm-top-p", type=float, default=None, help="Nucleus sampling top_p (openai/groq backends)")
+    parser.add_argument("--llm-max-tokens", type=int, default=None, help="Max tokens per reply (openai/groq backends; caps reply length)")
     parser.add_argument("--llm-model", default="8b", help="VoiceAI_Pipeline2 LLM model key (external backend): 8b/70b/scout/openai")
     parser.add_argument("--window-size", type=int, default=10, help="LLM sliding memory window in turns")
     parser.add_argument("--gender", choices=["male", "female"], default="female",
