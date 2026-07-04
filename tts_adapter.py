@@ -18,7 +18,7 @@ class CodeSwitchTTS:
 
     def __init__(
         self,
-        speaker: str = "Rohit",
+        gender: str = "female",
         description: Optional[str] = None,
         attn_implementation: Optional[str] = None,
         segment_gap: float = 0.0,
@@ -26,7 +26,7 @@ class CodeSwitchTTS:
         output_dir: Path = Path("pipeline_outputs"),
     ) -> None:
         self.engine = IndicParlerEngine(attn_implementation=attn_implementation)
-        self.speaker = speaker
+        self.gender = gender
         self.description = description
         self.segment_gap = segment_gap
         self.crossfade_ms = crossfade_ms
@@ -38,7 +38,7 @@ class CodeSwitchTTS:
         # Cache by the exact text + voice params: repeated phrases (fillers,
         # "which entity type…", confirmations) come back instantly (synth_sec=0)
         # instead of paying ~10s of Parler synthesis again.
-        cache_key = (text, self.speaker, self.description, self.segment_gap, self.crossfade_ms)
+        cache_key = (text, self.gender, self.description, self.segment_gap, self.crossfade_ms)
         cached = self._cache.get(cache_key)
         if cached and Path(cached).exists():
             info = sf.info(cached)
@@ -59,7 +59,7 @@ class CodeSwitchTTS:
             normalized,
             str(out_path),
             description=self.description,
-            speaker=self.speaker,
+            gender=self.gender,
             segment_gap=self.segment_gap,
             crossfade_ms=self.crossfade_ms,
         )

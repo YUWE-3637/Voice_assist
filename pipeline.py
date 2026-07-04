@@ -66,7 +66,7 @@ class VoiceAssistantPipeline:
         self.asr = WhisperASR(model_name=args.whisper_model, device=args.whisper_device)
         self.llm = build_llm(args)
         self.tts = CodeSwitchTTS(
-            speaker=args.speaker,
+            gender=args.gender,
             description=args.description,
             attn_implementation=args.attn_implementation,
             segment_gap=args.segment_gap,
@@ -183,7 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llm-max-tokens", type=int, default=None, help="Max tokens per OpenAI reply (openai backend; caps reply length)")
     parser.add_argument("--llm-model", default="8b", help="VoiceAI_Pipeline2 LLM model key (external backend): 8b/70b/scout/openai")
     parser.add_argument("--window-size", type=int, default=10, help="LLM sliding memory window in turns")
-    parser.add_argument("--speaker", default="Rohit", help="Indic Parler speaker/style name")
+    parser.add_argument("--gender", choices=["male", "female"], default="female",
+                        help="Voice gender; the matching per-language speaker is resolved from speakers.json")
     parser.add_argument("--description", default=None, help="Optional full TTS voice description")
     parser.add_argument("--segment-gap", type=float, default=0.0, help="TTS language-segment gap in seconds")
     parser.add_argument("--crossfade-ms", type=int, default=80, help="TTS crossfade at zero-gap language boundaries")

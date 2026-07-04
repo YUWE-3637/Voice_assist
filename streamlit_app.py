@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Callable, Optional
 
 import streamlit as st
 
@@ -34,6 +35,8 @@ import threading
 from performance_monitor import PerformanceMonitor
 from text_chunker import SentenceChunker
 from logging_config import get_logger, setup_logging
+from segmenter_v3 import detect_lang
+from code_switch_tts_v3 import load_speakers_registry, FALLBACK_LANG, FALLBACK_GENDER
 
 setup_logging()
 log = get_logger(__name__)
@@ -45,13 +48,26 @@ GREETING_DIR = OUTPUT_DIR / "cache"
 GREETING_DIR.mkdir(parents=True, exist_ok=True)
 
 WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"]
-SPEAKERS = ["Rohit", "Divya", "Karan", "Leela", "Maya", "Sita"]
+GENDERS = ["female", "male"]
+DEFAULT_SYSTEM_PROMPT_UI = (
+    "You are a voice assistant built for Indian users, optimized for natural, "
+    "fluent spoken conversation. Reply in 1-3 short, natural spoken sentences, "
+    "mirroring the user's language and code-switching. Plain words only — no "
+    "markdown, emojis, or stage directions."
+)
 
 # Default config the background warmer preloads at server start.
 WARM_WHISPER = "small"
 WARM_ATTN: str | None = None
 WELCOME_TEXT = "Hello! I am your voice assistant. How can I help you today?"
 FILLER_TEXT = "One moment, let me check that for you."
+
+# Stage labels shown in the live status indicator, in pipeline order.
+STAGE_LISTENING = "Listening"
+STAGE_TRANSCRIBING = "Transcribing"
+STAGE_THINKING = "Thinking"
+STAGE_SPEAKING = "Speaking"
+STAGE_DONE = "Done"
 
 
 # ----------------------------------------------------------------------------
@@ -99,10 +115,10 @@ def _warm_up() -> None:
         WARM["status"] = f"Loading Whisper ({WARM_WHISPER})…"
         _get_asr(WARM_WHISPER, None)
 
-        WARM["status"] = "Loading Indic Parler-TTS (downloads ~2GB on first run)…"
+        WARM["status"] = "Loading Indic Parler-TTS (downloads ~4GB on first run)…"
         tts = _get_tts(WARM_ATTN)
 
-        WARM["status"] = "Warming up TTS (compiling MPS kernels)…"
+        WARM["status"] = "Warming up TTS (compiling kernels)…"
         tts.synthesize("Hello.", index=0)  # throwaway pass kills first-inference penalty
 
         WARM["status"] = "Caching greeting + filler audio…"
@@ -111,11 +127,11 @@ def _warm_up() -> None:
         WARM["greeting_wav"], WARM["filler_wav"] = str(g_wav), str(f_wav)
 
         WARM["ready"] = True
-        WARM["status"] = "Ready ✅"
+        WARM["status"] = "Ready"
     except Exception as exc:  # surfaced in the UI banner
         log.exception("Background warmer failed")
         WARM["error"] = f"{type(exc).__name__}: {exc}"
-        WARM["status"] = "Error ❌"
+        WARM["status"] = "Error"
 
 
 @st.cache_resource(show_spinner=False)
@@ -167,28 +183,54 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.25) -> Path | None:
     return out
 
 
-def run_turn(asr, llm, tts, audio_path: Path, language: str | None, chunk_chars: int):
+def resolve_display_speaker(text: str, gender: str) -> tuple[str, str]:
+    """Best-effort (language, speaker name) the TTS engine will use for `text`.
+
+    Synthesis itself resolves per-segment for code-switched text; this is a
+    single approximation (primary detected language of the whole reply) purely
+    for the "what voice was used" display.
+    """
+    registry = load_speakers_registry()
+    lang = detect_lang(text) if text else FALLBACK_LANG
+    entry = registry.get(lang, {}).get(gender) or registry.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
+    return lang, (entry["name"] if entry else "unknown")
+
+
+def run_turn(
+    asr, llm, tts, audio_path: Path, language: str | None, chunk_chars: int,
+    status_cb: Optional[Callable[[str], None]] = None,
+):
     """Run one ASR->LLM->TTS turn, returning transcript, reply, wavs, metrics."""
     monitor = PerformanceMonitor()
     monitor.mark_user_stopped_speaking()
 
+    def stage(label: str) -> None:
+        if status_cb:
+            status_cb(label)
+
+    stage(STAGE_TRANSCRIBING)
     transcript, asr_sec, audio_duration = asr.transcribe(audio_path, language=language)
     monitor.set_asr(asr_sec, audio_duration)
     if not transcript:
-        monitor.add_error("ASR returned an empty transcript.")
+        monitor.add_error("ASR returned an empty transcript — no speech detected in the recording.")
         monitor.finish()
         return "", "", [], monitor.metrics
 
+    stage(STAGE_THINKING)
     chunks_gen, llm_metrics = llm.stream_chat(transcript)
     chunker = SentenceChunker(max_chars=chunk_chars)
     response_text = ""
     wavs: list[Path] = []
     index = 0
+    spoken_yet = False
 
     def synth(text: str):
-        nonlocal index
+        nonlocal index, spoken_yet
         if not text.strip():
             return
+        if not spoken_yet:
+            stage(STAGE_SPEAKING)
+            spoken_yet = True
         index += 1
         wav_path, synth_sec, adur = tts.synthesize(text, index=index)
         monitor.add_tts_chunk(synth_sec, adur)
@@ -205,6 +247,7 @@ def run_turn(asr, llm, tts, audio_path: Path, language: str | None, chunk_chars:
     monitor.set_llm(llm_metrics.get("ttft_sec"), llm_metrics.get("total_sec") or 0.0)
     monitor.finish()
     monitor.metrics.completion_tokens = llm_metrics.get("completion_tokens")
+    stage(STAGE_DONE)
     return transcript, response_text, wavs, monitor.metrics
 
 
@@ -214,7 +257,7 @@ def run_turn(asr, llm, tts, audio_path: Path, language: str | None, chunk_chars:
 
 st.set_page_config(page_title="Voice Pipeline Test Bench", page_icon="🎙️", layout="wide")
 st.title("🎙️ Multilingual Voice Assistant — Test Bench")
-st.caption("ASR → LLM → code-switched TTS, with per-stage latency telemetry.")
+st.caption("ASR → LLM → code-switched TTS, with per-stage latency telemetry and live status.")
 
 # Kick the background warmer once; models load while the page is interactive.
 start_warmer()
@@ -224,7 +267,7 @@ start_warmer()
 def warm_banner():
     if WARM["ready"]:
         st.success(
-            f"✅ Models warm and resident in memory (Whisper `{WARM_WHISPER}` + Indic Parler-TTS). "
+            f"Models warm and resident in memory (Whisper `{WARM_WHISPER}` + Indic Parler-TTS). "
             "First click will be instant."
         )
         cols = st.columns([1, 1, 4])
@@ -237,51 +280,106 @@ def warm_banner():
     elif WARM["error"]:
         st.error(f"Warm-up failed: {WARM['error']}")
     else:
-        st.info(f"⏳ Warming models in the background — **{WARM['status']}** "
+        st.info(f"Warming models in the background — **{WARM['status']}** "
                 "You can configure settings meanwhile; first run waits for this to finish.")
 
 
 warm_banner()
 
+if "conversation" not in st.session_state:
+    st.session_state.conversation = []  # per-turn chat history (transcript/reply/voice used)
 if "runs" not in st.session_state:
-    st.session_state.runs = []
+    st.session_state.runs = []  # latency comparison table, one row per run
 
 with st.sidebar:
-    st.header("⚙️ Configuration")
+    st.header("Configuration")
 
-    st.subheader("ASR — Whisper")
-    whisper_model = st.selectbox("Model", WHISPER_MODELS, index=WHISPER_MODELS.index("small"))
-    whisper_device = st.selectbox("Device", ["auto", "cpu", "cuda"], index=0)
-    asr_language = st.text_input("Language hint (blank = auto)", value="")
+    with st.expander("Microphone / ASR — Whisper", expanded=True):
+        whisper_model = st.selectbox(
+            "Model size", WHISPER_MODELS, index=WHISPER_MODELS.index("small"),
+            help="Bigger models are more accurate but slower. `small` is a good "
+                 "balance for real-time use; use `large-v3` for best accuracy.",
+        )
+        whisper_device = st.selectbox(
+            "Device", ["auto", "cpu", "cuda"], index=0,
+            help="`auto` picks CUDA if a GPU is available, otherwise CPU. Whisper "
+                 "runs on either — CPU is just slower.",
+        )
+        asr_language = st.text_input(
+            "Language hint", value="",
+            help="Optional ISO code (e.g. en, hi, ta) to skip language "
+                 "auto-detection. Leave blank to auto-detect.",
+            placeholder="blank = auto-detect",
+        )
 
-    st.subheader("LLM")
-    default_model = os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini")
-    llm_backend = st.radio(
-        "Backend",
-        ["OpenAI", "Echo (ASR+TTS only)", "External VoiceAI_Pipeline2"],
-        index=0,
-        help="OpenAI uses VALIDATION_AGENT_API_KEY from .env. Echo skips the LLM "
-        "to benchmark ASR+TTS. External requires the ../VoiceAI_Pipeline2 repo.",
-    )
-    openai_model = st.text_input("OpenAI model", value=default_model)
-    system_prompt = st.text_area(
-        "System prompt",
-        value=(
-            "You are a friendly voice assistant for Indian users. Reply in 1-3 "
-            "short spoken sentences, mirroring the user's language and code-"
-            "switching. Plain words only — no markdown, emojis, or stage directions."
-        ),
-        height=120,
-    )
-    external_model_key = st.selectbox("External model key", ["8b", "70b", "scout", "openai"], index=0)
+    with st.expander("Brain — LLM", expanded=True):
+        default_model = os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini")
+        llm_backend = st.radio(
+            "Backend",
+            ["OpenAI", "Echo (ASR+TTS only)", "External VoiceAI_Pipeline2"],
+            index=0,
+            help="OpenAI uses VALIDATION_AGENT_API_KEY from .env — the default, "
+                 "recommended choice. Echo skips the LLM entirely, replying with "
+                 "the transcript verbatim, to benchmark ASR+TTS in isolation. "
+                 "External requires a sibling ../VoiceAI_Pipeline2 checkout — "
+                 "only pick this if you have that repo; otherwise it will fail.",
+        )
+        if llm_backend == "External VoiceAI_Pipeline2":
+            from pathlib import Path as _P
+            if not (_P(__file__).resolve().parents[1] / "VoiceAI_Pipeline2").exists():
+                st.warning(
+                    "../VoiceAI_Pipeline2 was not found next to this project. "
+                    "This backend will fail — pick OpenAI or Echo instead."
+                )
+        openai_model = st.text_input(
+            "OpenAI model", value=default_model,
+            help="Any OpenAI chat-completions model id, e.g. gpt-4o-mini, gpt-4o.",
+        )
+        system_prompt = st.text_area(
+            "System prompt",
+            value=DEFAULT_SYSTEM_PROMPT_UI,
+            height=120,
+            help="Instructions the LLM follows for every reply this session.",
+        )
+        external_model_key = st.selectbox(
+            "External model key", ["8b", "70b", "scout", "openai"], index=0,
+            help="Only used when Backend is External VoiceAI_Pipeline2.",
+        )
 
-    st.subheader("TTS — Indic Parler")
-    speaker = st.selectbox("Speaker", SPEAKERS, index=0)
-    description = st.text_area("Voice description (blank = default)", value="", height=70)
-    segment_gap = st.slider("Segment gap (s)", 0.0, 0.5, 0.0, 0.02)
-    crossfade_ms = st.slider("Crossfade (ms)", 0, 200, 80, 10)
-    attn = st.selectbox("Attention impl", ["default", "eager", "flash_attention_2"], index=0)
-    chunk_chars = st.slider("Max chars per TTS chunk", 80, 320, 220, 10)
+    with st.expander("Voice — Indic Parler TTS", expanded=True):
+        gender = st.radio(
+            "Voice gender", GENDERS, index=0, horizontal=True,
+            help="The matching named speaker for each detected language is "
+                 "resolved automatically from speakers.json — applies across "
+                 "the whole session, even when the reply code-switches "
+                 "languages mid-sentence.",
+        )
+        description = st.text_area(
+            "Voice description override", value="", height=70,
+            help="Advanced: a full Parler-TTS style description (accent, tone, "
+                 "pacing). Overrides the gender-based voice for every segment "
+                 "when non-empty. Leave blank to use the gender selection above.",
+        )
+        segment_gap = st.slider(
+            "Segment gap (s)", 0.0, 0.5, 0.0, 0.02,
+            help="Silence inserted between mid-sentence language switches.",
+        )
+        crossfade_ms = st.slider(
+            "Crossfade (ms)", 0, 200, 80, 10,
+            help="Blends the audio at zero-gap language switches instead of a "
+                 "hard cut, so code-switching sounds less abrupt.",
+        )
+        attn = st.selectbox(
+            "Attention backend", ["default", "eager", "flash_attention_2"], index=0,
+            help="`default` auto-picks the fastest backend available and falls "
+                 "back gracefully. Only force flash_attention_2 if you've "
+                 "confirmed it's installed — otherwise this will error.",
+        )
+        chunk_chars = st.slider(
+            "Max chars per TTS chunk", 80, 320, 220, 10,
+            help="How much LLM text accumulates before a TTS chunk is spoken. "
+                 "Smaller = TTS starts sooner but sounds choppier.",
+        )
 
 st.subheader("1 · Provide input audio")
 col_up, col_rec = st.columns(2)
@@ -305,12 +403,17 @@ if run and audio_blob is not None:
     in_path = OUTPUT_DIR / f"input_{int(time.time())}{suffix}"
     in_path.write_bytes(audio_blob.getvalue())
 
+    status_box = st.status(f"{STAGE_LISTENING} — audio captured", expanded=True)
+
+    def report_stage(label: str) -> None:
+        status_box.update(label=label, state="running")
+
     try:
         with st.spinner("Loading models (instant if already warm)…"):
             asr = _get_asr(whisper_model, None if whisper_device == "auto" else whisper_device)
             tts = _get_tts(None if attn == "default" else attn)
         # Per-run TTS params (cheap attributes — no model reload).
-        tts.speaker = speaker
+        tts.gender = gender
         tts.description = description or None
         tts.segment_gap = segment_gap
         tts.crossfade_ms = crossfade_ms
@@ -322,21 +425,37 @@ if run and audio_blob is not None:
         else:
             llm = load_external_llm(external_model_key, 10)
 
-        with st.spinner("Running ASR → LLM → TTS…"):
-            transcript, reply, wavs, m = run_turn(
-                asr, llm, tts, in_path,
-                language=asr_language or None,
-                chunk_chars=chunk_chars,
-            )
+        transcript, reply, wavs, m = run_turn(
+            asr, llm, tts, in_path,
+            language=asr_language or None,
+            chunk_chars=chunk_chars,
+            status_cb=report_stage,
+        )
+        status_box.update(label=STAGE_DONE, state="complete", expanded=False)
+    except FileNotFoundError as exc:
+        status_box.update(label="Failed", state="error")
+        st.error(
+            "Couldn't find a required file or model checkpoint. If you selected "
+            "External VoiceAI_Pipeline2, that sibling repo is missing — pick "
+            "OpenAI or Echo instead."
+        )
+        log.exception("Pipeline failed: missing file")
+        st.stop()
     except Exception as exc:
+        status_box.update(label="Failed", state="error")
+        st.error(
+            "Something went wrong running the pipeline. The full error has been "
+            "logged to the server console for debugging."
+        )
+        with st.expander("Technical details"):
+            st.code(f"{type(exc).__name__}: {exc}")
         log.exception("Pipeline failed")
-        st.error(f"Pipeline failed: {exc}")
         st.stop()
 
     st.subheader("2 · Results")
     c1, c2 = st.columns(2)
     c1.markdown("**Transcript (ASR)**")
-    c1.write(transcript or "_[empty]_")
+    c1.write(transcript or "_[empty — no speech detected]_")
     c2.markdown("**Assistant reply (LLM)**")
     c2.write(reply or "_[empty]_")
 
@@ -344,9 +463,11 @@ if run and audio_blob is not None:
         for e in m.errors:
             st.warning(e)
 
+    turn_lang, turn_speaker = (None, None)
     if wavs:
+        turn_lang, turn_speaker = resolve_display_speaker(reply, gender)
         merged = merge_wavs(wavs)
-        st.markdown("**Synthesized speech (TTS)**")
+        st.markdown(f"**Synthesized speech (TTS)** — voice: `{turn_speaker}` ({turn_lang}, {gender})")
         if merged:
             st.audio(str(merged))
         with st.expander(f"Per-chunk audio ({len(wavs)} chunks)"):
@@ -355,7 +476,7 @@ if run and audio_blob is not None:
                 st.audio(str(w))
 
     st.subheader("3 · Latency telemetry")
-    rtf_label = "faster than real-time ✅" if m.asr_rtf and m.asr_rtf < 1.0 else "slower ⚠️"
+    rtf_label = "faster than real-time" if m.asr_rtf and m.asr_rtf < 1.0 else "slower"
     g1, g2, g3, g4 = st.columns(4)
     g1.metric("ASR time", f"{m.asr_time_sec:.2f}s", f"RTF {m.asr_rtf:.2f} · {rtf_label}")
     g2.metric("LLM TTFT", "n/a" if m.llm_ttft_sec is None else f"{m.llm_ttft_sec:.2f}s",
@@ -370,10 +491,21 @@ if run and audio_blob is not None:
     if m.completion_tokens and m.llm_total_sec:
         tok_per_s = m.completion_tokens / m.llm_total_sec
 
+    st.session_state.conversation.append({
+        "time": time.strftime("%H:%M:%S"),
+        "transcript": transcript,
+        "reply": reply,
+        "gender": gender,
+        "lang": turn_lang,
+        "speaker": turn_speaker,
+        "e2e_s": round(m.end_to_end_sec, 2),
+    })
+
     st.session_state.runs.append({
         "whisper": whisper_model,
         "llm": openai_model if llm_backend == "OpenAI" else llm_backend,
-        "speaker": speaker,
+        "gender": gender,
+        "voice": turn_speaker,
         "audio_s": round(m.audio_duration_sec, 2),
         "asr_s": round(m.asr_time_sec, 2),
         "asr_rtf": round(m.asr_rtf, 2),
@@ -386,9 +518,21 @@ if run and audio_blob is not None:
         "e2e_s": round(m.end_to_end_sec, 2),
     })
 
+if st.session_state.conversation:
+    st.subheader("Conversation history")
+    for turn in reversed(st.session_state.conversation):
+        voice_note = f"{turn['speaker']} · {turn['lang']}, {turn['gender']}" if turn["speaker"] else "n/a"
+        with st.expander(f"{turn['time']} — {turn['transcript'][:60] or '[no speech]'}", expanded=False):
+            st.markdown(f"**You said:** {turn['transcript'] or '_[empty]_'}")
+            st.markdown(f"**Assistant:** {turn['reply'] or '_[empty]_'}")
+            st.caption(f"Voice used: {voice_note} · {turn['e2e_s']}s end-to-end")
+    if st.button("Clear conversation history"):
+        st.session_state.conversation = []
+        st.rerun()
+
 if st.session_state.runs:
-    st.subheader("📊 Run history (compare configs)")
-    st.dataframe(st.session_state.runs, use_container_width=True)
-    if st.button("Clear history"):
+    st.subheader("Run history (compare configs)")
+    st.dataframe(st.session_state.runs, width="stretch")
+    if st.button("Clear run history"):
         st.session_state.runs = []
         st.rerun()

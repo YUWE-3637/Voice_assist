@@ -118,9 +118,9 @@ GREETING_TEXT = (
 
 
 @st.cache_resource(show_spinner="Caching instant filler audio…")
-def load_fillers(speaker: str) -> dict:
+def load_fillers(gender: str) -> dict:
     engine = load_tts()
-    engine.speaker = speaker
+    engine.gender = gender
     out: dict[str, str] = {}
     for i, (lang, txt) in enumerate(FILLER_TEXTS.items(), start=9100):
         try:
@@ -132,9 +132,9 @@ def load_fillers(speaker: str) -> dict:
 
 
 @st.cache_resource(show_spinner="Preparing greeting…")
-def load_greeting(speaker: str, text: str) -> str:
+def load_greeting(gender: str, text: str) -> str:
     engine = load_tts()
-    engine.speaker = speaker
+    engine.gender = gender
     w, _, _ = engine.synthesize(text, index=9200)
     return str(w)
 
@@ -236,7 +236,8 @@ with st.sidebar:
     st.header("⚙️ Settings")
     whisper_model = st.selectbox("Local Whisper (STT)", ["tiny", "base", "small", "medium", "large-v3"], index=2)
     llm_model = st.text_input("OpenAI LLM", value=os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini"))
-    speaker = st.selectbox("Parler voice (TTS)", ["Rohit", "Divya", "Karan", "Leela", "Maya", "Sita"], index=0)
+    gender = st.selectbox("Parler voice gender (TTS)", ["female", "male"], index=0,
+                          help="The matching named speaker per language is resolved from speakers.json.")
     silence_timeout = st.slider("Silence to end turn (s)", 0.4, 2.5, 1.0, 0.1)
     threshold = st.slider("Mic sensitivity (RMS)", 0.003, 0.08, 0.025, 0.001,
                           help="Lower = more sensitive. Raise if it triggers on background noise.")
@@ -274,9 +275,9 @@ if "greeted" not in st.session_state:
 asr = load_asr(whisper_model)
 tts = load_tts()
 llm = load_llm(llm_model, system_prompt)
-tts.speaker = speaker
-fillers = load_fillers(speaker)
-greeting_wav = load_greeting(speaker, GREETING_TEXT)
+tts.gender = gender
+fillers = load_fillers(gender)
+greeting_wav = load_greeting(gender, GREETING_TEXT)
 
 try:
     from streamlit_webrtc import webrtc_streamer, WebRtcMode

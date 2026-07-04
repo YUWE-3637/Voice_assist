@@ -23,14 +23,37 @@ Install (Indic Parler-TTS path):
 """
 
 import argparse
+import json
 import os
 import time
+from pathlib import Path
 
 import tts_normalize_v3 as tts_normalize
 from segmenter_v3 import segment_by_language
 from logging_config import get_logger
 
 log = get_logger(__name__)
+
+
+SPEAKERS_JSON_PATH = Path(__file__).resolve().parent / "speakers.json"
+FALLBACK_LANG = "en"
+FALLBACK_GENDER = "female"
+
+_speakers_cache: dict | None = None
+
+
+def load_speakers_registry(path: Path | str = SPEAKERS_JSON_PATH) -> dict:
+    """Load (and cache) the {lang: {gender: {name, description}}} speaker registry.
+
+    This file is the single source of truth for speaker names/descriptions —
+    no speaker names are hardcoded in this module.
+    """
+    global _speakers_cache
+    if _speakers_cache is not None:
+        return _speakers_cache
+    with open(path, "r", encoding="utf-8") as f:
+        _speakers_cache = json.load(f)
+    return _speakers_cache
 
 
 # ------------------------------------------------------------------
@@ -58,10 +81,13 @@ class IndicParlerEngine:
         device: str | None = None,
         attn_implementation: str | None = None,
         dtype: str | None = None,
+        speakers_path: str | Path | None = None,
     ):
         # Let unsupported MPS ops silently fall back to CPU instead of crashing.
         # Must be set before any MPS tensor work; safe no-op on non-Mac.
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
+        self.speakers = load_speakers_registry(speakers_path or SPEAKERS_JSON_PATH)
 
         from parler_tts import ParlerTTSForConditionalGeneration
         from transformers import AutoTokenizer
@@ -120,28 +146,27 @@ class IndicParlerEngine:
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.description_tokenizer = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
 
-    @staticmethod
-    def default_description(speaker: str = "Rohit") -> str:
-        """Accent-tuned default voice description.
+    def resolve_speaker(self, lang: str, gender: str) -> dict:
+        """Look up (name, description) for a language + gender from speakers.json.
 
-        A4 (Round 3): phrased for a young, contemporary, neutral pan-Indian
-        professional accent rather than a generic/dated one. The three
-        candidate phrasings from code_switch_prompt_2.md are kept below for
-        ear-based A/B testing; this default uses the neutral-contemporary
-        variant. Swap COMMENTED candidates in to compare by listening.
+        Falls back to the English female speaker if the language isn't in the
+        registry or doesn't have that gender. speakers.json is the single
+        source of truth — no speaker names are hardcoded here.
         """
-        return (
-            f"{speaker} is a young Indian professional speaking clear, "
-            "contemporary Indian English with a neutral accent, in a confident "
-            "and friendly tone at a moderate pace. This is a very clear audio "
-            "recording with almost no background noise."
-        )
-
-    # A4 candidate phrasings (uncomment one at a time to A/B test by ear):
-    # f"{speaker}, an Indian call-center agent in their late twenties, speaks "
-    #   "modern urban Indian English, warm and professional, at a natural pace. ..."
-    # f"{speaker} speaks with a neutral, contemporary Indian English accent -- "
-    #   "clear, polished, no regional inflection, calm and professional tone. ..."
+        entry = self.speakers.get(lang, {}).get(gender)
+        if entry is None:
+            fallback = self.speakers.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
+            if fallback is None:
+                raise KeyError(
+                    f"No speaker for lang={lang!r} gender={gender!r}, and no "
+                    f"fallback ({FALLBACK_LANG}/{FALLBACK_GENDER}) in speakers.json"
+                )
+            log.warning(
+                "No speaker for lang=%s gender=%s; falling back to %s/%s",
+                lang, gender, FALLBACK_LANG, FALLBACK_GENDER,
+            )
+            return fallback
+        return entry
 
     @staticmethod
     def short_segment_description(base_description: str) -> str:
@@ -166,7 +191,10 @@ class IndicParlerEngine:
         # Cast to float32 in torch BEFORE .numpy(): NumPy has no bfloat16 dtype,
         # so converting a bf16/fp16 generation tensor directly raises
         # "Got unsupported ScalarType BFloat16".
-        return generation.to(self.torch.float32).cpu().numpy().squeeze()
+        # squeeze(0) only drops the batch dim: unconditional squeeze() can also
+        # collapse the audio/time dimension to a 0-d scalar for very short
+        # generations (e.g. "Hello."), which crashes downstream len(audio) calls.
+        return generation.to(self.torch.float32).cpu().numpy().squeeze(0)
 
     @staticmethod
     def _edge_fade(audio, sampling_rate: int, fade_ms: int = 5):
@@ -237,8 +265,8 @@ class IndicParlerEngine:
         self,
         text: str,
         out_path: str,
+        gender: str = "female",
         description: str | None = None,
-        speaker: str = "Rohit",
         sentence_gap: float = 0.18,
         turn_gap: float = 0.55,
         segment_gap: float = 0.22,
@@ -248,8 +276,13 @@ class IndicParlerEngine:
     ):
         """
         text: the transcript to speak (already preprocessed/normalized).
-        description: voice/style description; if None an Indian-accent default
-            naming `speaker` is used.
+        gender: "male" or "female" — resolved per-segment against speakers.json
+            using that segment's detected language, so a code-switched sentence
+            gets the right-language speaker for each run while keeping a
+            consistent gender throughout.
+        description: explicit voice/style description override. When set, it's
+            used for every segment instead of the gender/language lookup
+            (matches the previous single-description behavior).
         hard_segment: synthesize each language/script run as a separate TTS call.
         segment_gap: short silence (seconds) between mid-sentence language runs.
         crossfade_ms: when > 0, code-switch boundaries with a zero gap are
@@ -258,7 +291,6 @@ class IndicParlerEngine:
         """
         import soundfile as sf
 
-        base_description = description or self.default_description(speaker)
         sampling_rate = self.model.config.sampling_rate
         segments = self._synthesis_plan(
             text=text,
@@ -272,6 +304,10 @@ class IndicParlerEngine:
         seg_audio: list = []
         seg_gap: list = []
         for i, (segment, lang, gap) in enumerate(segments):
+            if description:
+                base_description = description
+            else:
+                base_description = self.resolve_speaker(lang, gender)["description"]
             desc = base_description
             if len(segment) <= 45 or any(word in segment.lower() for word in ("point", "sub-clause")):
                 desc = self.short_segment_description(base_description)
@@ -341,13 +377,17 @@ def main():
         "--description",
         default=None,
         help="Full voice style description, indic_parler only. Overrides "
-             "--speaker (e.g. \"Divya's voice is calm, Indian accent, very clear audio\").",
+             "--gender-based speaker resolution (e.g. \"Divya's voice is calm, "
+             "Indian accent, very clear audio\").",
     )
     parser.add_argument(
-        "--speaker",
-        default="Rohit",
-        help="Named Indian speaker for a consistent Indian accent, indic_parler "
-             "only (e.g. Rohit, Divya, Karan, Leela, Maya, Sita).",
+        "--gender",
+        choices=["male", "female"],
+        default="female",
+        help="Voice gender, indic_parler only. The matching named speaker for "
+             "each segment's language is resolved from speakers.json (falls "
+             "back to the English female speaker if a language/gender combo "
+             "isn't in the registry).",
     )
     parser.add_argument(
         "--checkpoint-dir",
@@ -434,7 +474,7 @@ def main():
             text,
             args.out,
             description=args.description,
-            speaker=args.speaker,
+            gender=args.gender,
             sentence_gap=args.sentence_gap,
             turn_gap=args.turn_gap,
             segment_gap=args.segment_gap,

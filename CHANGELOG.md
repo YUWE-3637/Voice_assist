@@ -3,6 +3,80 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-04
+
+### Feature: gender-based speaker selection replaces per-name dropdown
+- **Files (new):** `speakers.json`
+- **Files (edited):** `code_switch_tts_v3.py`, `tts_adapter.py`, `pipeline.py`,
+  `streamlit_app.py`, `live_assistant.py`
+- **What:** Added `speakers.json`, a `{lang: {gender: {name, description}}}`
+  registry covering all 18 languages AI4Bharat's `indic-parler-tts` officially
+  supports, sourced from the model card's recommended-speakers table (69 named
+  speakers). `IndicParlerEngine` gained `load_speakers_registry()` and
+  `resolve_speaker(lang, gender)`, and `synthesize()` now takes `gender`
+  ("male"/"female") instead of `speaker`, resolving the right named speaker
+  per-segment against each code-switched segment's detected language — falling
+  back to the English female speaker (Mary) when a language has no speaker for
+  the requested gender (`doi`, `mni`, `sa` have male only; `ne` has female
+  only). `tts_adapter.CodeSwitchTTS` and `pipeline.py`'s `--speaker` CLI flag
+  were updated the same way (now `--gender`). `streamlit_app.py`'s speaker
+  dropdown was replaced with a male/female radio button. `live_assistant.py`
+  (out of the original scope, but calls the same API) was updated minimally so
+  its own speaker dropdown keeps working against the new `gender` attribute
+  instead of silently no-op'ing.
+- **Why:** Previously a single hardcoded speaker name (e.g. "Rohit") was reused
+  for every language in a code-switched sentence, which is the wrong speaker's
+  voice for non-Hindi/English segments. Gender is now the only thing the user
+  picks; the correct native speaker per language is resolved automatically, and
+  no speaker names are hardcoded in any `.py` file — `speakers.json` is the
+  single source of truth.
+
+### Fix: `.squeeze()` could collapse the audio dimension to a 0-d scalar
+- **Files:** `code_switch_tts_v3.py`
+- **What:** In `IndicParlerEngine._generate_array`, changed
+  `generation.to(torch.float32).cpu().numpy().squeeze()` to `.squeeze(0)`.
+- **Why:** Found while smoke-testing the gender-resolution change above:
+  `model.generate()` returns shape `(1, num_samples)`; unconditional
+  `.squeeze()` drops every singleton dimension, so a short enough generation
+  (reproduced with the "Hello." warm-up phrase, which happened to generate very
+  few samples) collapsed straight to a 0-d array, crashing
+  `_edge_fade`/`_join_segments` with `TypeError: len() of unsized object`.
+  `.squeeze(0)` only ever drops the batch dimension, so the audio/time
+  dimension survives regardless of how short the generation is. Verified the
+  raw shape empirically (`torch.Size([1, 41984])`) before applying the fix, and
+  confirmed via a full Streamlit warm-up run that it no longer crashes.
+
+### Improvement: voice-first LLM system prompt
+- **Files:** `openai_llm.py`
+- **What:** Replaced `DEFAULT_SYSTEM_PROMPT` with a persona tuned for natural
+  spoken Indian English/code-switched conversation (tone, code-switching
+  rules, voice-first formatting — no markdown/lists/symbols, numbers and
+  acronyms spelled out as spoken, Indian cultural/currency conventions, 1-3
+  sentence responses).
+- **Why:** Requested change in the assistant's conversational persona. Note
+  this replaces the previous prompt's Vakilsearch legal/tax-advisor domain
+  framing and its strict "reply entirely in one language" rule (the new prompt
+  explicitly encourages natural mid-sentence code-switching instead) — a
+  deliberate behavior change, not a merge of the two.
+
+### Improvement: Streamlit test bench UI overhaul
+- **Files:** `streamlit_app.py`
+- **What:** Grouped sidebar controls into labeled, tooltipped expanders (ASR /
+  LLM / Voice) instead of bare subheaders; replaced the speaker-name dropdown
+  with the male/female gender radio (see above); added a live `st.status(...)`
+  stage indicator (Listening → Transcribing → Thinking → Speaking → Done)
+  during a turn; added a warning when "External VoiceAI_Pipeline2" is selected
+  but the sibling repo isn't present (previously a raw `FileNotFoundError`);
+  wrapped the pipeline call in specific exception handling that shows a
+  friendly message + collapsed technical detail instead of a raw traceback,
+  while still logging the full exception server-side; added a per-turn
+  conversation history panel (transcript, reply, resolved voice/language,
+  end-to-end time) separate from the existing run-latency comparison table.
+- **Why:** Requested UI cleanup — clearer grouping/labels, visible pipeline
+  stage during a run, visible per-turn transcript/reply/voice, a real
+  conversation history (distinct from the latency-comparison table that
+  already existed), and no raw tracebacks shown to the user.
+
 ## 2026-07-02
 
 ### Perf: run Whisper ASR under `eval()` + `inference_mode()`
