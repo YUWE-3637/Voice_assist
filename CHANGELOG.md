@@ -5,6 +5,30 @@ the date, the files touched, what changed, and why.
 
 ## 2026-07-04
 
+### Fix: `flash_attention_2` crashed with "T5EncoderModel does not support Flash Attention 2.0"
+- **Files:** `code_switch_tts_v3.py`
+- **What:** `IndicParlerEngine.__init__` now requests `flash_attention_2` as a
+  per-component dict — `{"text_encoder": "eager", "audio_encoder": "eager",
+  "decoder": "flash_attention_2"}` — instead of a single uniform string, both
+  when explicitly requested (`--attn-implementation flash_attention_2` /
+  Streamlit's Attention backend dropdown) and in the CUDA auto-detect
+  candidate list.
+- **Why:** Indic Parler-TTS composes three independent sub-models (T5 text
+  encoder, DAC audio encoder, a separate causal decoder). Passing
+  `attn_implementation="flash_attention_2"` applies it uniformly to all three,
+  but T5EncoderModel doesn't support flash-attention-2 at all in this
+  `transformers` version, raising `ValueError` before the model ever loads —
+  even though the decoder (the actual autoregressive hot path, where
+  flash-attention-2 matters) supports it fine. Traced by inspecting
+  `transformers`' own `_autoset_attn_implementation`, which resolves a
+  dict-valued `attn_implementation` per sub-config (`requested_attn_implementation.get(key)`)
+  — confirmed live: mutating `config.text_encoder._attn_implementation` etc.
+  directly *before* `from_pretrained()` was silently ignored (decoder came
+  back as `sdpa` regardless), but passing the dict as the `attn_implementation`
+  kwarg to `from_pretrained()` itself correctly applies per-component.
+  Verified end-to-end: model loads, `decoder.config._attn_implementation ==
+  "flash_attention_2"`, and a real synthesis call produces valid audio output.
+
 ### Fix: code-switched sentences flip-flopped between named voices
 - **Files:** `code_switch_tts_v3.py`
 - **What:** In `IndicParlerEngine.synthesize()`, compute a per-utterance

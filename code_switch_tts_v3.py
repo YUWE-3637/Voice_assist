@@ -112,13 +112,23 @@ class IndicParlerEngine:
 
         model_name = "ai4bharat/indic-parler-tts"
 
-        # Attention backend. On CUDA, try the fastest available and degrade
-        # gracefully: flash-attention-2 -> sdpa -> library default. On MPS/CPU
-        # we stay on default (Parler's T5 text encoder rejects sdpa/flash there).
-        if attn_implementation:
+        # Attention backend. Indic Parler-TTS is a composite model (T5 text
+        # encoder + DAC audio encoder + a separate causal decoder); only the
+        # decoder is the autoregressive hot path that benefits from
+        # flash-attention-2, and T5/DAC don't support it at all (raises
+        # ValueError if requested uniformly). Request it as a per-component
+        # dict so only the decoder gets flash-attention-2, matching how this
+        # library's own from_pretrained/_autoset_attn_implementation resolves
+        # dict-valued attn_implementation per sub-config.
+        FLASH_ATTN_2_PER_COMPONENT = {
+            "text_encoder": "eager", "audio_encoder": "eager", "decoder": "flash_attention_2",
+        }
+        if attn_implementation == "flash_attention_2":
+            attn_candidates = [FLASH_ATTN_2_PER_COMPONENT]
+        elif attn_implementation:
             attn_candidates = [attn_implementation]
         elif self.device == "cuda":
-            attn_candidates = ["flash_attention_2", "sdpa", None]
+            attn_candidates = [FLASH_ATTN_2_PER_COMPONENT, "sdpa", None]
         else:
             attn_candidates = [None]
 
