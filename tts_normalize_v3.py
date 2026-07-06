@@ -58,6 +58,38 @@ ACRONYM_OVERRIDES = {
     "GST": "jee ess tee",
     "SMS": "ess em ess",
     "IRDAI": "eye aar dee ay eye",
+    # Vakilsearch legal/tax/registration vocabulary — the acronyms customers
+    # and advocates actually use (frequencies mined from the call-transcript
+    # corpus: GST 1246, registration 1106, trademark 1009, PAN 272, DIN 204,
+    # ITR 199, MSME 199, ROC 160, LLP 123, MCA 117, TDS 68, TAN 33, ESI 25 …).
+    # Letter-by-letter spellings keep TTS from mangling them; word-pronounced
+    # ones (MSME, GSTIN, FSSAI, DIN, ESI) are given their spoken form.
+    "GSTIN": "jee ess tee eye en",
+    "ITR": "eye tee aar",
+    "TAN": "tee ay en",
+    "TDS": "tee dee ess",
+    "DIN": "din",
+    "DSC": "dee ess see",
+    "LLP": "el el pee",
+    "ROC": "aar oh see",
+    "MCA": "em see ay",
+    "MSME": "em ess em ee",
+    "AOA": "ay oh ay",
+    "MOA": "em oh ay",
+    "NOC": "en oh see",
+    "IEC": "eye ee see",
+    "ESI": "ee ess eye",
+    "PF": "pee eff",
+    "HUF": "aitch you eff",
+    "FSSAI": "eff ess ess ay eye",
+    "UPI": "you pee eye",
+    "EMI": "ee em eye",
+    "NRI": "en aar eye",
+    "TCS": "tee see ess",
+    "CIN": "see eye en",
+    "UDIN": "you din",
+    "AADHAAR": "aadhaar",
+    "AADHAR": "aadhaar",
 }
 
 # A2 (Round 3): romanized Hindi spelling variants that should resolve to the

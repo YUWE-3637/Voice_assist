@@ -45,10 +45,11 @@ def build_llm(args: argparse.Namespace):
     echo     -> repeats the transcript (ASR+TTS only, no LLM).
     """
     backend = getattr(args, "llm_backend", "openai")
+    register = getattr(args, "register", "modern")
     if backend == "openai":
         from openai_llm import OpenAIChat
 
-        kwargs = {"model": args.openai_model, "window_size": args.window_size}
+        kwargs = {"model": args.openai_model, "window_size": args.window_size, "register": register}
         if getattr(args, "system_prompt", None):
             kwargs["system_prompt"] = args.system_prompt
         for attr in ("temperature", "top_p", "max_tokens"):
@@ -59,7 +60,7 @@ def build_llm(args: argparse.Namespace):
     if backend == "groq":
         from groq_llm import GroqChat
 
-        kwargs = {"model": args.groq_model, "window_size": args.window_size}
+        kwargs = {"model": args.groq_model, "window_size": args.window_size, "register": register}
         if getattr(args, "system_prompt", None):
             kwargs["system_prompt"] = args.system_prompt
         for attr in ("temperature", "top_p", "max_tokens"):
@@ -206,7 +207,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="OpenAI model id when --llm-backend openai")
     parser.add_argument("--groq-model", default="70b",
                         help="Groq model when --llm-backend groq: 8b/70b/scout preset, or any full Groq model id")
-    parser.add_argument("--system-prompt", default=None, help="Override the LLM system prompt (openai/groq backends)")
+    parser.add_argument("--register", choices=["modern", "formal"], default="modern",
+                        help="Tamil/output register: modern (conversational, default) or formal (literary/bookish)")
+    parser.add_argument("--system-prompt", default=None, help="Override the LLM system prompt (openai/groq backends; overrides --register)")
     parser.add_argument("--llm-temperature", type=float, default=None, help="Sampling temperature (openai/groq backends; lower = more consistent)")
     parser.add_argument("--llm-top-p", type=float, default=None, help="Nucleus sampling top_p (openai/groq backends)")
     parser.add_argument("--llm-max-tokens", type=int, default=None, help="Max tokens per reply (openai/groq backends; caps reply length)")

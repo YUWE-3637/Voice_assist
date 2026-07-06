@@ -24,6 +24,7 @@ from typing import Generator, Optional
 
 from logging_config import get_logger
 from openai_llm import DEFAULT_SYSTEM_PROMPT
+from system_prompts import build_system_prompt, REGISTER_MODERN
 
 log = get_logger(__name__)
 
@@ -43,7 +44,8 @@ class GroqChat:
         self,
         api_key: Optional[str] = None,
         model: str = DEFAULT_MODEL,
-        system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        system_prompt: Optional[str] = None,
+        register: str = REGISTER_MODERN,
         window_size: int = 10,
         temperature: float = 0.5,
         top_p: float = 0.9,
@@ -66,7 +68,7 @@ class GroqChat:
 
         self.client = Groq(api_key=key, timeout=request_timeout)
         self.model = MODEL_PRESETS.get(model, model)
-        self.system_prompt = system_prompt
+        self.system_prompt = system_prompt if system_prompt is not None else build_system_prompt(register)
         self.window_size = window_size
         self.temperature = temperature
         self.top_p = top_p

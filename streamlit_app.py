@@ -38,6 +38,7 @@ from logging_config import get_logger, setup_logging
 from segmenter_v3 import detect_lang
 from code_switch_tts_v3 import load_speakers_registry, FALLBACK_LANG, FALLBACK_GENDER
 from lang_router import build_routing_hint
+from system_prompts import build_system_prompt, REGISTER_MODERN, REGISTER_FORMAL
 
 setup_logging()
 log = get_logger(__name__)
@@ -52,6 +53,7 @@ WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"]
 GENDERS = ["female", "male"]
 SPEAKER_MODES = ["Gender-based", "Voice-based (named speaker)"]
 CODE_SWITCH_VOICE_MODES = ["unified", "per-language"]
+REGISTER_LABELS = ["Modern / Conversational (பேச்சு வழக்கு)", "Formal / Bookish (எழுத்து வழக்கு)"]
 
 
 def named_speaker_options() -> list[str]:
@@ -65,12 +67,7 @@ def named_speaker_options() -> list[str]:
         for gender, entry in genders.items():
             opts.append(f"{entry['name']} ({lang}, {gender})")
     return sorted(opts)
-DEFAULT_SYSTEM_PROMPT_UI = (
-    "You are a voice assistant built for Indian users, optimized for natural, "
-    "fluent spoken conversation. Reply in 1-3 short, natural spoken sentences, "
-    "mirroring the user's language and code-switching. Plain words only — no "
-    "markdown, emojis, or stage directions."
-)
+
 
 # Default config the background warmer preloads at server start.
 WARM_WHISPER = "small"
@@ -412,12 +409,25 @@ with st.sidebar:
                  "scout = meta-llama/llama-4-scout-17b-16e-instruct. "
                  "Only used when Backend is Groq.",
         )
-        system_prompt = st.text_area(
-            "System prompt",
-            value=DEFAULT_SYSTEM_PROMPT_UI,
-            height=120,
-            help="Instructions the LLM follows for every reply this session.",
+        register_label = st.radio(
+            "Tamil register", REGISTER_LABELS, key="register",
+            help="Modern / Conversational (பேச்சு வழக்கு): natural everyday "
+                 "spoken Tamil with English loanwords, colloquial and friendly "
+                 "— the default. Formal / Bookish (எழுத்து வழக்கு): literary "
+                 "written Tamil, proper native vocabulary, respectful complete "
+                 "sentences. Applies to whatever language the reply is in; Tamil "
+                 "is the primary target.",
         )
+        register = REGISTER_MODERN if register_label.startswith("Modern") else REGISTER_FORMAL
+        prompt_override = st.text_area(
+            "System prompt override (advanced)",
+            value="",
+            height=90,
+            help="Leave blank to use the register-based prompt above. Any text "
+                 "here fully replaces the system prompt for this session.",
+        )
+        # The register selects the actual system prompt unless explicitly overridden.
+        system_prompt = prompt_override.strip() or build_system_prompt(register)
         external_model_key = st.selectbox(
             "External model key", ["8b", "70b", "scout", "openai"], index=0,
             help="Only used when Backend is External VoiceAI_Pipeline2.",
