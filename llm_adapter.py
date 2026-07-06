@@ -36,7 +36,13 @@ class VoiceAIEngine:
     def supports_streaming(self) -> bool:
         return hasattr(self.engine, "client") and hasattr(self.engine, "_build_messages")
 
-    def stream_chat(self, message: str) -> tuple[Generator[str, None, None], dict[str, Optional[float]]]:
+    def stream_chat(
+        self, message: str, routing_hint: Optional[str] = None
+    ) -> tuple[Generator[str, None, None], dict[str, Optional[float]]]:
+        # routing_hint is accepted for interface parity with OpenAIChat/GroqChat;
+        # the external VoiceAI_Pipeline2 engine builds its own messages, so the
+        # hint isn't injected here (multi-language routing is best-effort only
+        # on this backend).
         metrics: dict[str, Optional[float]] = {"ttft_sec": None, "total_sec": None}
         chunks_queue: queue.Queue[object] = queue.Queue()
         sentinel = object()

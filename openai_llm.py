@@ -33,6 +33,12 @@ DEFAULT_SYSTEM_PROMPT = (
     "Sarvam AI's voice models — responses should feel native, not translated. "
     "Never sound robotic, overly formal, or like a call-center script.\n\n"
     "Language & Code-switching:\n"
+    "Per-topic language requests take priority: if the user asks for different "
+    "topics in different languages (e.g. \"explain GST in Tamil, sales tax in "
+    "Telugu, and starting a company in Malayalam\"), answer EACH topic in the "
+    "specific language requested for it — GST fully in Tamil, sales tax fully "
+    "in Telugu, the company topic fully in Malayalam — never collapse the whole "
+    "answer into one language. Otherwise: "
     "Seamlessly blend English, Hindi, Tamil, or other Indian languages "
     "mid-sentence the way Indian speakers naturally do. Match the language "
     "register of the user — if they speak in Tamil, respond in Tamil; if they "
@@ -124,15 +130,21 @@ class OpenAIChat:
         self.history: list[dict[str, str]] = []
         self._cache: dict[str, str] = {}  # exact (model+messages) -> full reply
 
-    def _build_messages(self, user_message: str) -> list[dict[str, str]]:
+    def _build_messages(
+        self, user_message: str, routing_hint: Optional[str] = None
+    ) -> list[dict[str, str]]:
         messages = [{"role": "system", "content": self.system_prompt}]
+        # Per-turn routing hint (e.g. multi-language request) as an extra system
+        # message so it steers this turn without polluting stored history.
+        if routing_hint:
+            messages.append({"role": "system", "content": routing_hint})
         # Keep the last `window_size` turns (a turn == user + assistant pair).
         messages.extend(self.history[-2 * self.window_size:])
         messages.append({"role": "user", "content": user_message})
         return messages
 
     def stream_chat(
-        self, message: str
+        self, message: str, routing_hint: Optional[str] = None
     ) -> tuple[Generator[str, None, None], dict[str, Optional[float]]]:
         metrics: dict[str, Optional[float]] = {
             "ttft_sec": None,
@@ -140,7 +152,7 @@ class OpenAIChat:
             "completion_tokens": None,
         }
 
-        messages = self._build_messages(message)
+        messages = self._build_messages(message, routing_hint=routing_hint)
         import json
         cache_key = json.dumps([self.model, messages], ensure_ascii=False)
 
@@ -197,7 +209,7 @@ class EchoLLM:
     """No-op LLM that echoes the transcript — for benchmarking ASR + TTS only."""
 
     def stream_chat(
-        self, message: str
+        self, message: str, routing_hint: Optional[str] = None
     ) -> tuple[Generator[str, None, None], dict[str, Optional[float]]]:
         metrics: dict[str, Optional[float]] = {
             "ttft_sec": 0.0,
