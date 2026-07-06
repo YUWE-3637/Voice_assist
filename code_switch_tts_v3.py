@@ -39,7 +39,103 @@ SPEAKERS_JSON_PATH = Path(__file__).resolve().parent / "speakers.json"
 FALLBACK_LANG = "en"
 FALLBACK_GENDER = "female"
 
+# Voice continuity modes for code-switched text (Task 2):
+#   "unified"      – a short embedded fragment in a different language borrows
+#                    its nearest substantial neighbour's voice, so inline
+#                    English inside a Tamil sentence is spoken by the Tamil
+#                    voice (no jarring mid-sentence voice switch). Distinct,
+#                    substantial language blocks each keep their own voice, so
+#                    a genuinely multi-language reply (Task 1) is unaffected.
+#   "per-language" – every segment strictly uses its own language's voice
+#                    (the pre-Task-2 behaviour).
+VOICE_MODE_UNIFIED = "unified"
+VOICE_MODE_PER_LANGUAGE = "per-language"
+DEFAULT_CODE_SWITCH_VOICE_MODE = VOICE_MODE_UNIFIED
+SHORT_SEGMENT_CHARS = 45
+
 _speakers_cache: dict | None = None
+
+
+def _is_short_segment(text: str) -> bool:
+    """A fragment short enough to fold into the surrounding voice (inline word,
+    acronym, ID). Also treats explicit pacing-cue words as short."""
+    return len(text) <= SHORT_SEGMENT_CHARS or any(
+        word in text.lower() for word in ("point", "sub-clause")
+    )
+
+
+def plan_segment_voices(
+    segments: list[tuple[str, str]],
+    mode: str = DEFAULT_CODE_SWITCH_VOICE_MODE,
+    fallback_lang: str = FALLBACK_LANG,
+) -> list[str]:
+    """Decide which *language's voice* narrates each segment (pure logic).
+
+    `segments` is a list of (text, detected_language). Returns a parallel list
+    of language codes — the voice to use for each segment.
+
+    - "per-language": voice language == segment language for every segment.
+    - "unified": a *short* segment whose language differs from its neighbours
+      borrows the language of its nearest *substantial* (non-short) neighbour
+      (previous preferred, then next); if the whole utterance is short
+      fragments, it falls back to the dominant language (most segments, then
+      most characters). Substantial segments always keep their own language.
+
+    Kept model-free so it is unit-testable without loading Indic Parler-TTS.
+    """
+    if not segments:
+        return []
+    if mode == VOICE_MODE_PER_LANGUAGE:
+        return [lang for _text, lang in segments]
+
+    shorts = [_is_short_segment(text) for text, _lang in segments]
+
+    # Dominant language: primarily by segment count, char count as tiebreaker,
+    # so one long acronym-expanded English fragment can't outweigh several
+    # native-language words. Used only when a short fragment has no substantial
+    # neighbour at all.
+    seg_counts: dict[str, int] = {}
+    char_totals: dict[str, int] = {}
+    for text, lang in segments:
+        seg_counts[lang] = seg_counts.get(lang, 0) + 1
+        char_totals[lang] = char_totals.get(lang, 0) + len(text)
+    dominant_lang = max(
+        seg_counts, key=lambda l: (seg_counts[l], char_totals[l])
+    ) if seg_counts else fallback_lang
+
+    n = len(segments)
+    voices: list[str] = []
+    for i, (_text, lang) in enumerate(segments):
+        if not shorts[i]:
+            voices.append(lang)
+            continue
+        # Short fragment: scan outward for the nearest substantial neighbour,
+        # preferring the previous segment at each distance.
+        borrowed = None
+        for d in range(1, n):
+            prev_i, next_i = i - d, i + d
+            if prev_i >= 0 and not shorts[prev_i]:
+                borrowed = segments[prev_i][1]
+                break
+            if next_i < n and not shorts[next_i]:
+                borrowed = segments[next_i][1]
+                break
+        voices.append(borrowed if borrowed is not None else dominant_lang)
+    return voices
+
+
+def load_speakers_registry(path: Path | str = SPEAKERS_JSON_PATH) -> dict:
+    """Load (and cache) the {lang: {gender: {name, description}}} speaker registry.
+
+    This file is the single source of truth for speaker names/descriptions —
+    no speaker names are hardcoded in this module.
+    """
+    global _speakers_cache
+    if _speakers_cache is not None:
+        return _speakers_cache
+    with open(path, "r", encoding="utf-8") as f:
+        _speakers_cache = json.load(f)
+    return _speakers_cache
 
 
 def load_speakers_registry(path: Path | str = SPEAKERS_JSON_PATH) -> dict:
@@ -156,13 +252,42 @@ class IndicParlerEngine:
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.description_tokenizer = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
 
-    def resolve_speaker(self, lang: str, gender: str) -> dict:
-        """Look up (name, description) for a language + gender from speakers.json.
+    def _speaker_by_name(self) -> dict:
+        """Lazily build a {speaker_name: entry} index from speakers.json.
 
-        Falls back to the English female speaker if the language isn't in the
-        registry or doesn't have that gender. speakers.json is the single
-        source of truth — no speaker names are hardcoded here.
+        speakers.json stays the single source of truth — this is just a
+        reverse lookup so a chosen named speaker (VOICE mode) can be resolved
+        to its {name, description} entry regardless of language.
         """
+        if getattr(self, "_name_index", None) is None:
+            index: dict[str, dict] = {}
+            for _lang, genders in self.speakers.items():
+                for _gender, entry in genders.items():
+                    index.setdefault(entry["name"], entry)
+            self._name_index = index
+        return self._name_index
+
+    def resolve_speaker(self, lang: str, gender: str, speaker_name: str | None = None) -> dict:
+        """Look up a {name, description} speaker entry from speakers.json.
+
+        VOICE mode (`speaker_name` set): return that specific named speaker,
+        used regardless of language. Falls back to gender/language resolution
+        if the name isn't found.
+
+        GENDER mode (default): look up by (language, gender), falling back to
+        the English female speaker if the language has no speaker for that
+        gender. speakers.json is the single source of truth — no speaker names
+        are hardcoded here.
+        """
+        if speaker_name:
+            entry = self._speaker_by_name().get(speaker_name)
+            if entry is not None:
+                return entry
+            log.warning(
+                "Named speaker %r not found in speakers.json; falling back to "
+                "gender/language resolution.", speaker_name,
+            )
+
         entry = self.speakers.get(lang, {}).get(gender)
         if entry is None:
             fallback = self.speakers.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
@@ -276,7 +401,9 @@ class IndicParlerEngine:
         text: str,
         out_path: str,
         gender: str = "female",
+        speaker_name: str | None = None,
         description: str | None = None,
+        code_switch_voice_mode: str = DEFAULT_CODE_SWITCH_VOICE_MODE,
         sentence_gap: float = 0.18,
         turn_gap: float = 0.55,
         segment_gap: float = 0.22,
@@ -286,13 +413,17 @@ class IndicParlerEngine:
     ):
         """
         text: the transcript to speak (already preprocessed/normalized).
-        gender: "male" or "female" — resolved per-segment against speakers.json
-            using that segment's detected language, so a code-switched sentence
-            gets the right-language speaker for each run while keeping a
-            consistent gender throughout.
+        gender: "male" or "female" — used in GENDER mode. The matching named
+            speaker for each segment's voice-language is resolved from
+            speakers.json.
+        speaker_name: a specific named speaker (VOICE mode). When set, that one
+            named voice narrates the whole utterance regardless of language,
+            overriding gender-based per-language resolution.
         description: explicit voice/style description override. When set, it's
-            used for every segment instead of the gender/language lookup
-            (matches the previous single-description behavior).
+            used for every segment, overriding both gender and speaker_name.
+        code_switch_voice_mode: "unified" (default) folds short inline
+            fragments into the surrounding language's voice; "per-language"
+            uses each segment's own language voice. See `plan_segment_voices`.
         hard_segment: synthesize each language/script run as a separate TTS call.
         segment_gap: short silence (seconds) between mid-sentence language runs.
         crossfade_ms: when > 0, code-switch boundaries with a zero gap are
@@ -311,51 +442,46 @@ class IndicParlerEngine:
             hard_segment=hard_segment,
         )
 
-        # Voice continuity: a short embedded segment in a different language
-        # (e.g. an English acronym like "GST" inside an otherwise-Tamil
-        # sentence) keeps the surrounding sentence's DOMINANT-language speaker
-        # instead of switching to a different named voice for just that one
-        # word — resolving every segment independently made the voice
-        # flip-flop between speakers on every short code-switch interjection,
-        # which sounds broken rather than natural code-switching. Only short
-        # segments borrow the dominant voice; a genuinely long run in another
-        # language still gets its own correctly-matched speaker. The model
-        # still reads each segment's actual text/script — this only changes
-        # which named voice/accent narrates it.
-        # Segment COUNT is the primary signal, not character count: acronym
-        # expansion ("GST" -> "jee ess tee") can make a short embedded English
-        # term outweigh the surrounding native-language words by raw length,
-        # which would otherwise misidentify a mostly-Hindi/Tamil sentence as
-        # dominant-English just because one acronym expanded to more letters.
-        # Character count is only the tiebreaker when segment counts are equal.
-        lang_seg_counts: dict[str, int] = {}
-        lang_char_totals: dict[str, int] = {}
-        for segment, lang, _gap in segments:
-            lang_seg_counts[lang] = lang_seg_counts.get(lang, 0) + 1
-            lang_char_totals[lang] = lang_char_totals.get(lang, 0) + len(segment)
-        dominant_lang = (
-            max(lang_seg_counts, key=lambda l: (lang_seg_counts[l], lang_char_totals[l]))
-            if lang_seg_counts else FALLBACK_LANG
+        # Decide which language's voice narrates each segment (Task 2). In
+        # "unified" mode a short inline fragment borrows its neighbour's voice
+        # so it doesn't switch speakers mid-sentence; substantial blocks keep
+        # their own voice so a genuine multi-language reply (Task 1) is intact.
+        voice_langs = plan_segment_voices(
+            [(seg_text, seg_lang) for seg_text, seg_lang, _gap in segments],
+            mode=code_switch_voice_mode,
         )
 
         seg_audio: list = []
         seg_gap: list = []
         for i, (segment, lang, gap) in enumerate(segments):
-            is_short = len(segment) <= 45 or any(word in segment.lower() for word in ("point", "sub-clause"))
-            speaker_lang = dominant_lang if (is_short and lang != dominant_lang) else lang
+            is_short = _is_short_segment(segment)
+            speaker_lang = voice_langs[i]
+            # Voice selection precedence: explicit description > named speaker
+            # (voice mode) > gender+language lookup (gender mode).
             if description:
                 base_description = description
+                voice_name = "(custom description)"
+            elif speaker_name:
+                entry = self.resolve_speaker(speaker_lang, gender, speaker_name=speaker_name)
+                base_description = entry["description"]
+                voice_name = entry["name"]
             else:
-                base_description = self.resolve_speaker(speaker_lang, gender)["description"]
+                entry = self.resolve_speaker(speaker_lang, gender)
+                base_description = entry["description"]
+                voice_name = entry["name"]
             desc = base_description
             if is_short:
                 desc = self.short_segment_description(base_description)
             audio = self._edge_fade(self._generate_array(segment, desc), sampling_rate)
             seg_audio.append(audio)
             seg_gap.append(gap if i != len(segments) - 1 else 0.0)
-            print(
-                f"  segment {i + 1}/{len(segments)} "
-                f"(lang={lang}, voice={speaker_lang}, {len(segment)} chars, gap {gap:.2f}s): {segment[:90]}"
+            # Per-segment debug log: detected language, the voice-language it
+            # was routed to, and the actual resolved speaker name (Task 1).
+            log.info(
+                "segment %d/%d: text_lang=%s -> voice_lang=%s speaker=%s "
+                "(%d chars, gap %.2fs): %s",
+                i + 1, len(segments), lang, speaker_lang, voice_name,
+                len(segment), gap, segment[:90],
             )
 
         full_audio = self._join_segments(seg_audio, seg_gap, sampling_rate, crossfade_ms)
@@ -427,6 +553,21 @@ def main():
              "each segment's language is resolved from speakers.json (falls "
              "back to the English female speaker if a language/gender combo "
              "isn't in the registry).",
+    )
+    parser.add_argument(
+        "--speaker-name",
+        default=None,
+        help="Voice mode, indic_parler only: a specific named speaker from "
+             "speakers.json used for the whole utterance regardless of "
+             "language (overrides --gender).",
+    )
+    parser.add_argument(
+        "--code-switch-voice-mode",
+        choices=["unified", "per-language"],
+        default="unified",
+        help="unified (default): inline foreign fragments borrow the "
+             "surrounding language's voice; per-language: each run uses its "
+             "own language's voice.",
     )
     parser.add_argument(
         "--checkpoint-dir",
@@ -514,6 +655,8 @@ def main():
             args.out,
             description=args.description,
             gender=args.gender,
+            speaker_name=args.speaker_name,
+            code_switch_voice_mode=args.code_switch_voice_mode,
             sentence_gap=args.sentence_gap,
             turn_gap=args.turn_gap,
             segment_gap=args.segment_gap,

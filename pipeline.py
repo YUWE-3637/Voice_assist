@@ -25,6 +25,7 @@ except Exception:
 from asr_engine import WhisperASR
 from audio_io import AudioIO
 from code_switch_tts_v3 import load_speakers_registry
+from lang_router import build_routing_hint
 from performance_monitor import PerformanceMonitor
 from text_chunker import SentenceChunker
 from tts_adapter import CodeSwitchTTS
@@ -88,7 +89,9 @@ class VoiceAssistantPipeline:
         self.llm = build_llm(args)
         self.tts = CodeSwitchTTS(
             gender=args.gender,
+            speaker_name=getattr(args, "speaker_name", None),
             description=args.description,
+            code_switch_voice_mode=getattr(args, "code_switch_voice_mode", "unified"),
             attn_implementation=args.attn_implementation,
             segment_gap=args.segment_gap,
             crossfade_ms=args.crossfade_ms,
@@ -117,7 +120,8 @@ class VoiceAssistantPipeline:
                 monitor.add_error("ASR returned an empty transcript; skipping LLM/TTS.")
                 return
 
-            llm_chunks, llm_metrics = self.llm.stream_chat(transcript)
+            routing_hint = build_routing_hint(transcript)
+            llm_chunks, llm_metrics = self.llm.stream_chat(transcript, routing_hint=routing_hint)
             chunker = SentenceChunker(max_chars=self.chunk_chars)
             tts_index = 0
 
@@ -209,7 +213,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llm-model", default="8b", help="VoiceAI_Pipeline2 LLM model key (external backend): 8b/70b/scout/openai")
     parser.add_argument("--window-size", type=int, default=10, help="LLM sliding memory window in turns")
     parser.add_argument("--gender", choices=["male", "female"], default="female",
-                        help="Voice gender; the matching per-language speaker is resolved from speakers.json")
+                        help="Voice gender (gender mode); the matching per-language speaker is resolved from speakers.json")
+    parser.add_argument("--speaker-name", default=None,
+                        help="Voice mode: a specific named speaker from speakers.json, used for the whole reply "
+                             "regardless of language (overrides --gender)")
+    parser.add_argument("--code-switch-voice-mode", choices=["unified", "per-language"], default="unified",
+                        help="unified: inline foreign words borrow the surrounding voice; per-language: each run uses its own voice")
     parser.add_argument("--description", default=None, help="Optional full TTS voice description")
     parser.add_argument("--segment-gap", type=float, default=0.0, help="TTS language-segment gap in seconds")
     parser.add_argument("--crossfade-ms", type=int, default=80, help="TTS crossfade at zero-gap language boundaries")

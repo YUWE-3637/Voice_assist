@@ -37,6 +37,7 @@ from text_chunker import SentenceChunker
 from logging_config import get_logger, setup_logging
 from segmenter_v3 import detect_lang
 from code_switch_tts_v3 import load_speakers_registry, FALLBACK_LANG, FALLBACK_GENDER
+from lang_router import build_routing_hint
 
 setup_logging()
 log = get_logger(__name__)
@@ -49,6 +50,21 @@ GREETING_DIR.mkdir(parents=True, exist_ok=True)
 
 WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"]
 GENDERS = ["female", "male"]
+SPEAKER_MODES = ["Gender-based", "Voice-based (named speaker)"]
+CODE_SWITCH_VOICE_MODES = ["unified", "per-language"]
+
+
+def named_speaker_options() -> list[str]:
+    """All named speakers from speakers.json, as 'Name (lang, gender)' labels.
+
+    Built from the registry so speakers.json stays the single source of truth.
+    """
+    registry = load_speakers_registry()
+    opts: list[str] = []
+    for lang, genders in registry.items():
+        for gender, entry in genders.items():
+            opts.append(f"{entry['name']} ({lang}, {gender})")
+    return sorted(opts)
 DEFAULT_SYSTEM_PROMPT_UI = (
     "You are a voice assistant built for Indian users, optimized for natural, "
     "fluent spoken conversation. Reply in 1-3 short, natural spoken sentences, "
@@ -203,19 +219,29 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.25) -> Path | None:
     return out
 
 
-def resolve_display_speaker(text: str, gender: str) -> tuple[str, str, str, bool]:
+def resolve_display_speaker(
+    text: str, gender: str, speaker_name: str | None = None
+) -> tuple[str, str, str, bool]:
     """Best-effort (language, speaker name, actual gender, fell_back) the TTS
     engine will use for `text`.
 
-    Synthesis itself resolves per-segment for code-switched text; this is a
-    single approximation (primary detected language of the whole reply) purely
-    for the "what voice was used" display. Returns the ACTUAL gender used —
-    not necessarily the one requested, since a language without a speaker for
-    the requested gender falls back to the English female speaker (e.g. `ur`
-    has no speaker in the registry at all, so a "male" request there resolves
-    to Mary, who is female).
+    In VOICE mode (`speaker_name` set) that one named speaker narrates the
+    whole reply, so we show it directly with the language/gender it was
+    trained for. In GENDER mode this is a single approximation (primary
+    detected language of the whole reply) — synthesis itself resolves
+    per-segment for code-switched text. Returns the ACTUAL gender used: a
+    language with no speaker for the requested gender falls back to the
+    English female speaker.
     """
     registry = load_speakers_registry()
+
+    if speaker_name:
+        for slang, genders in registry.items():
+            for sgender, entry in genders.items():
+                if entry["name"] == speaker_name:
+                    return slang, entry["name"], sgender, False
+        # Named speaker not found — fall through to gender resolution below.
+
     lang = detect_lang(text) if text else FALLBACK_LANG
     entry = registry.get(lang, {}).get(gender)
     if entry is not None:
@@ -247,7 +273,11 @@ def run_turn(
         return "", "", [], monitor.metrics
 
     stage(STAGE_THINKING)
-    chunks_gen, llm_metrics = llm.stream_chat(transcript)
+    # Multi-language routing: if the user asked for different topics in
+    # different languages, hint the LLM to answer each in its requested
+    # language (see lang_router). None for ordinary single-language turns.
+    routing_hint = build_routing_hint(transcript)
+    chunks_gen, llm_metrics = llm.stream_chat(transcript, routing_hint=routing_hint)
     chunker = SentenceChunker(max_chars=chunk_chars)
     response_text = ""
     wavs: list[Path] = []
@@ -394,18 +424,45 @@ with st.sidebar:
         )
 
     with st.expander("Voice — Indic Parler TTS", expanded=True):
-        gender = st.radio(
-            "Voice gender", GENDERS, index=0, horizontal=True,
-            help="The matching named speaker for each detected language is "
-                 "resolved automatically from speakers.json — applies across "
-                 "the whole session, even when the reply code-switches "
-                 "languages mid-sentence.",
+        speaker_mode = st.radio(
+            "Speaker selection", SPEAKER_MODES, key="speaker_mode",
+            help="Gender-based: pick male/female and the right named speaker "
+                 "per language is resolved automatically from speakers.json. "
+                 "Voice-based: pick one specific named speaker, used for the "
+                 "whole reply regardless of language.",
+        )
+        gender = "female"
+        speaker_name = None
+        if speaker_mode == "Gender-based":
+            gender = st.radio(
+                "Voice gender", GENDERS, index=0, horizontal=True, key="voice_gender",
+                help="The matching named speaker for each detected language is "
+                     "resolved automatically from speakers.json — applies across "
+                     "the whole session, even when the reply code-switches "
+                     "languages mid-sentence.",
+            )
+        else:
+            picked = st.selectbox(
+                "Named speaker", named_speaker_options(), key="named_speaker",
+                help="One specific speaker from speakers.json, used for the "
+                     "entire reply. The label shows (language, gender) that "
+                     "speaker was trained for.",
+            )
+            speaker_name = picked.split(" (")[0]  # extract the bare name
+        code_switch_voice_mode = st.selectbox(
+            "Code-switch voice mode", CODE_SWITCH_VOICE_MODES, index=0,
+            key="code_switch_voice_mode",
+            help="unified (default): inline English words inside a native "
+                 "sentence are spoken by the surrounding language's voice — no "
+                 "jarring mid-sentence voice switch. per-language: every "
+                 "language run uses its own language's voice. (Gender mode only; "
+                 "voice mode already uses one voice throughout.)",
         )
         description = st.text_area(
             "Voice description override", value="", height=70,
             help="Advanced: a full Parler-TTS style description (accent, tone, "
-                 "pacing). Overrides the gender-based voice for every segment "
-                 "when non-empty. Leave blank to use the gender selection above.",
+                 "pacing). Overrides both speaker selection modes for every "
+                 "segment when non-empty. Leave blank to use the selection above.",
         )
         segment_gap = st.slider(
             "Segment gap (s)", 0.0, 0.5, 0.0, 0.02,
@@ -461,6 +518,8 @@ if run and audio_blob is not None:
             tts = _get_tts(None if attn == "default" else attn)
         # Per-run TTS params (cheap attributes — no model reload).
         tts.gender = gender
+        tts.speaker_name = speaker_name
+        tts.code_switch_voice_mode = code_switch_voice_mode
         tts.description = description or None
         tts.segment_gap = segment_gap
         tts.crossfade_ms = crossfade_ms
@@ -514,7 +573,8 @@ if run and audio_blob is not None:
 
     turn_lang, turn_speaker, turn_actual_gender, turn_fell_back = (None, None, gender, False)
     if wavs:
-        turn_lang, turn_speaker, turn_actual_gender, turn_fell_back = resolve_display_speaker(reply, gender)
+        turn_lang, turn_speaker, turn_actual_gender, turn_fell_back = resolve_display_speaker(
+            reply, gender, speaker_name=speaker_name)
         merged = merge_wavs(wavs)
         voice_line = f"**Synthesized speech (TTS)** — voice: `{turn_speaker}` ({turn_lang}, {turn_actual_gender})"
         if turn_fell_back:
