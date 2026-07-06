@@ -3,6 +3,68 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-06
+
+### Feature: multi-language per-topic routing in one query
+- **Files (new):** `lang_router.py`, `tests_multilang.py`
+- **Files (edited):** `openai_llm.py`, `groq_llm.py`, `llm_adapter.py`,
+  `streamlit_app.py`, `pipeline.py`, `code_switch_tts_v3.py`
+- **What:** A single query that asks for different topics in different
+  languages (e.g. "explain GST in Tamil, sales tax in Telugu, and starting a
+  company in Malayalam") now answers each topic in its requested language
+  instead of collapsing the whole reply into one. `lang_router.py`'s
+  `detect_requested_languages()` scans the transcript for explicit language
+  mentions (English names, native scripts, romanized forms) in request order;
+  `build_routing_hint()` turns 2+ detected languages into an LLM system hint.
+  `DEFAULT_SYSTEM_PROMPT` gained a "per-topic language requests take priority"
+  rule, and `OpenAIChat`/`GroqChat`/`VoiceAIEngine.stream_chat()` accept an
+  optional `routing_hint` (injected as a per-turn system message).
+  `synthesize()` now logs, per segment, the detected language, the routed
+  voice-language, and the resolved speaker name.
+- **Why:** The old behavior detected only the ASR-dominant language and asked
+  the LLM to reply in it, so all topics came back in Tamil. The reply itself
+  is where the language split has to happen (an LLM is far more reliable at
+  "answer this in Tamil, that in Telugu" than any hand-written topic splitter);
+  the existing script-based segmenter then routes each already-correct-language
+  run of the reply to the right TTS voice automatically. Verified with a live
+  `gpt-4o-mini` call: the 3-language example returns Tamil GST + Telugu sales
+  tax + Malayalam company, each in its own script.
+
+### Feature: unified code-switch voice (configurable)
+- **Files:** `code_switch_tts_v3.py`, `tts_adapter.py`, `streamlit_app.py`,
+  `pipeline.py`
+- **What:** New `plan_segment_voices()` (model-free, unit-tested) decides which
+  language's voice narrates each segment, controlled by a `code_switch_voice_mode`
+  setting: `"unified"` (default) makes a short inline fragment in another
+  language borrow its nearest substantial neighbour's voice; `"per-language"`
+  keeps each segment on its own language's voice (the previous behavior).
+  Exposed on `synthesize()`, `CodeSwitchTTS`, and both CLIs.
+- **Why:** Inline English words ("GST", "PAN card apply") mid-Tamil-sentence
+  were routed to a separate English speaker, so the voice switched jarringly
+  mid-sentence. Under `"unified"` the whole sentence — inline English
+  included — is spoken by the surrounding language's voice, while genuinely
+  distinct language blocks in a multi-language reply still each get their own
+  voice (so this doesn't undo the per-topic routing above). Before/after on
+  "உங்க GST registration முடிஞ்சது, இப்போ PAN card apply பண்ணுங்க": per-language
+  used two voices (Kavitha + Mary); unified uses one (Kavitha) throughout.
+
+### Feature: speaker-selection mode toggle (gender ↔ voice)
+- **Files:** `code_switch_tts_v3.py`, `tts_adapter.py`, `streamlit_app.py`,
+  `pipeline.py`
+- **What:** Re-introduced named-speaker ("voice-based") selection alongside the
+  gender-based mode. `resolve_speaker()` gained a `speaker_name` override backed
+  by a lazily-built name→entry index over `speakers.json`; when set, that one
+  named speaker narrates the whole reply regardless of language. A Streamlit
+  sidebar radio ("Speaker selection: Gender-based | Voice-based") persists the
+  choice in `session_state`; voice-based mode shows a named-speaker dropdown
+  built from the registry, and the actually-resolved voice (plus any gender
+  fallback) is shown per turn. Also wired through `CodeSwitchTTS` and the CLIs
+  (`--speaker-name`).
+- **Why:** Gender-based selection is convenient but users sometimes want a
+  specific named voice for the whole session. `speakers.json` stays the single
+  source of truth — the dropdown and the name index are both built from it, so
+  no speaker names are hardcoded in Python.
+
 ## 2026-07-04
 
 ### Improvement: system prompt wasn't producing natural Tanglish/code-switched register
