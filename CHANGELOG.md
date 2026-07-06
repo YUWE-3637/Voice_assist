@@ -3,6 +3,66 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-06 (part 2)
+
+### Fix (Bug 1): Tamil words dropped from audio in code-switch synthesis
+- **Files:** `code_switch_tts_v3.py`, `tests_multilang.py`
+- **What:** Added two guards to `IndicParlerEngine.synthesize()`. (1) A
+  **coverage assertion**: the ordered concatenation of all segment texts must
+  reconstruct the input character-for-character (ignoring only whitespace);
+  it raises `AssertionError` and logs the missing characters rather than
+  synthesizing incomplete audio. (2) A **tiny-fragment merge**
+  (`merge_tiny_segments`, model-free/tested): any segment under
+  `MIN_TTS_SEGMENT_CHARS` (12) is folded into an adjacent segment's TTS call
+  instead of being synthesized alone — text is moved, never dropped. The
+  per-segment debug log now records each segment's text, detected language,
+  routed voice-language, and resolved speaker name.
+- **Why:** In code-switched sentences like "GST என்பது Goods and Services Tax
+  ஆகும்.", the short Tamil particles around the English span (என்பது / ஆகும்)
+  were missing from the audio. The text pipeline was verified lossless
+  (normalize → split → segment all preserve every character), so the drop was
+  Parler-TTS emitting near-silence for an isolated 1-particle fragment. Merging
+  tiny fragments into a neighbouring call (which also makes the common
+  "Tamil sentence + one embedded English word" case synthesize as one natural
+  Tamil-voiced utterance) plus the fail-loud coverage assertion guarantees no
+  word is dropped. Verified via the coverage tests with English at the start,
+  middle, and end of the sentence; audio spot-check pending a free GPU.
+
+### Feature: Modern ⇄ Bookish Tamil register toggle
+- **Files (new):** `system_prompts.py`
+- **Files (edited):** `openai_llm.py`, `groq_llm.py`, `streamlit_app.py`,
+  `pipeline.py`
+- **What:** New `system_prompts.build_system_prompt(register)` assembles the
+  LLM system prompt from shared sections plus a register-specific "Language &
+  register" section + few-shot example. `"modern"` (default) is natural spoken
+  Tamil (பேச்சு வழக்கு) with transliterated English loanwords and a colloquial
+  anchor example; `"formal"` is literary/written Tamil (எழுத்து வழக்கு) with
+  proper native vocabulary. The register knob is language-agnostic (only the
+  worked example is Tamil). `OpenAIChat`/`GroqChat` gained a `register` param
+  (system_prompt still wins if explicitly set). Streamlit adds a sidebar
+  "Tamil register" radio persisted in `session_state`, wired through to the
+  LLM; `pipeline.py` adds `--register`.
+- **Why:** Users want to switch between everyday conversational Tamil and
+  formal written Tamil per session. Verified live on "explain GST in Tamil":
+  modern opens with the colloquial "சிம்பிளா சொல்லணும்னா…" and ends with a
+  friendly follow-up; formal uses literary constructions (…என்பதாகும்,
+  விதிக்கப்படும், வழங்க வேண்டும்) — the toggle demonstrably changes the output.
+
+### Improvement: business/legal acronyms + advocate-informed prompt persona
+- **Files:** `tts_normalize_v3.py`, `system_prompts.py`
+- **What:** Added ~25 domain acronyms customers/advocates actually use
+  (GSTIN, ITR, TAN, TDS, DIN, DSC, LLP, ROC, MCA, MSME, AOA, MOA, NOC, IEC,
+  ESI, PF, HUF, FSSAI, UPI, EMI, NRI, TCS, CIN, UDIN, Aadhaar) to
+  `ACRONYM_OVERRIDES`, so TTS pronounces them correctly instead of mangling
+  them. The system prompt's domain persona was rewritten from the real
+  Vakilsearch call transcripts (`Untitled discover search (17).csv`, ~1,890
+  advisory calls): a warm, practical legal/tax/registration advisor who gives
+  the key steps and asks one clarifying question rather than dumping a form.
+- **Why:** Only GST and PAN were previously in the acronym map; the corpus
+  showed heavy use of ITR (199), MSME (199), ROC (160), LLP (123), MCA (117),
+  TDS (68), TAN (33), ESI (25) and more. Grounding the persona in real
+  advocate phrasing makes replies sound native to the domain.
+
 ## 2026-07-06
 
 ### Feature: multi-language per-topic routing in one query
