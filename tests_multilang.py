@@ -18,7 +18,11 @@ from __future__ import annotations
 import sys
 
 from lang_router import detect_requested_languages, build_routing_hint
-from code_switch_tts_v3 import plan_segment_voices, load_speakers_registry
+from code_switch_tts_v3 import (
+    plan_segment_voices, load_speakers_registry, merge_tiny_segments, _norm_ws,
+)
+import tts_normalize_v3 as tts_normalize
+from segmenter_v3 import segment_by_language
 
 
 _failures = 0
@@ -158,10 +162,60 @@ def test_task3_speaker_index() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Bug 1 — no Tamil word dropped: coverage + tiny-fragment merge
+# ---------------------------------------------------------------------------
+def _plan_segments(raw: str) -> list[tuple[str, str, float]]:
+    """Reproduce the synthesize() text pipeline: normalize -> split -> segment
+    -> merge tiny fragments."""
+    p = tts_normalize.preprocess(
+        raw, expand_acronyms_flag=True, normalize_numbers=True,
+        default_lang="en", segment_before_numbers=True,
+    )
+    turns = tts_normalize.split_turns(p, max_chars=240, sentence_gap=0.18, turn_gap=0.55) or [(p, 0.0)]
+    segs: list[tuple[str, str, float]] = []
+    for turn_text, _gap in turns:
+        for s in segment_by_language(turn_text, max_chars=240):
+            segs.append((s.text, s.lang, 0.0))
+    return p, merge_tiny_segments(segs)
+
+
+def test_bug1_coverage() -> None:
+    print("Bug 1 — every word survives to TTS (coverage + tiny-fragment merge)")
+
+    # English at start / middle / end, plus the exact reported example.
+    cases = [
+        "GST என்பது Goods and Services Tax ஆகும்.",      # english start + sandwiched Tamil
+        "Goods and Services Tax ஆகும் இது.",              # english start
+        "இது ஒரு GST ஆகும்.",                             # english middle
+        "இந்த வரி முறை Goods and Services Tax",           # english end
+        "நீங்க GST கட்டணும்",                             # common: one embedded English word
+        "GST rate is 18% for this. நன்றி.",               # numbers + punctuation + Tamil tail
+    ]
+    for raw in cases:
+        normalized, merged = _plan_segments(raw)
+        recon = _norm_ws("".join(s for s, _l, _g in merged))
+        check(f"coverage: no chars dropped for {raw[:32]!r}", recon, _norm_ws(normalized))
+
+    # The reported failure: the Tamil particles must be present after planning.
+    _norm, merged = _plan_segments("GST என்பது Goods and Services Tax ஆகும்.")
+    joined = "".join(s for s, _l, _g in merged)
+    check("Tamil 'என்பது' present in planned audio segments", "என்பது" in joined, True)
+    check("Tamil 'ஆகும்' present in planned audio segments", "ஆகும்" in joined, True)
+
+    # No planned segment is an ultra-short isolated fragment any more.
+    check(
+        "no isolated tiny (<12 char, whitespace-stripped) segment remains",
+        all(len(_norm_ws(s)) >= 12 or len(merged) == 1 for s, _l, _g in merged),
+        True,
+    )
+
+
 def main() -> int:
     test_task1_language_detection()
     test_task2_voice_continuity()
     test_task3_speaker_index()
+    test_bug1_coverage()
     print()
     if _failures:
         print(f"FAILED: {_failures} check(s) failed.")

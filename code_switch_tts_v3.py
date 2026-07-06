@@ -25,6 +25,7 @@ Install (Indic Parler-TTS path):
 import argparse
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -62,6 +63,51 @@ def _is_short_segment(text: str) -> bool:
     return len(text) <= SHORT_SEGMENT_CHARS or any(
         word in text.lower() for word in ("point", "sub-clause")
     )
+
+
+# Minimum characters for a segment to be synthesized as its own TTS call.
+# Parler-TTS can emit near-silence for an isolated ultra-short fragment (a
+# single grammatical particle like Tamil "ஆகும்"), which drops that word from
+# the audio even though it's in the text. Fragments below this are merged into
+# an adjacent segment's call so every word is spoken (Bug 1).
+MIN_TTS_SEGMENT_CHARS = 12
+
+
+def _norm_ws(text: str) -> str:
+    """Whitespace-insensitive form for coverage comparisons."""
+    return re.sub(r"\s+", "", text)
+
+
+def merge_tiny_segments(
+    segments: list[tuple[str, str, float]],
+    min_chars: int = MIN_TTS_SEGMENT_CHARS,
+) -> list[tuple[str, str, float]]:
+    """Merge ultra-short fragments into an adjacent segment (Bug 1).
+
+    `segments` are (text, lang, gap). A fragment shorter than `min_chars` is
+    appended to the PREVIOUS segment's text (keeping the previous segment's
+    language/voice and adopting the tiny fragment's trailing gap). A tiny FIRST
+    fragment is instead prepended to the next segment. Text is never dropped —
+    it is moved into a neighbouring TTS call so it is never synthesized in
+    isolation. Returns segments whose concatenated text (ignoring added spaces)
+    exactly equals the input's.
+    """
+    if not segments:
+        return []
+    out: list[list] = []
+    for text, lang, gap in segments:
+        if out and len(text.strip()) < min_chars:
+            prev_text, prev_lang, _prev_gap = out[-1]
+            out[-1] = [f"{prev_text} {text}".strip(), prev_lang, gap]
+        else:
+            out.append([text, lang, gap])
+    # Tiny leading fragment: fold it into the following segment.
+    if len(out) > 1 and len(out[0][0].strip()) < min_chars:
+        t0, _l0, _g0 = out[0]
+        t1, l1, g1 = out[1]
+        out[1] = [f"{t0} {t1}".strip(), l1, g1]
+        out = out[1:]
+    return [tuple(s) for s in out]
 
 
 def plan_segment_voices(
@@ -441,6 +487,30 @@ class IndicParlerEngine:
             segment_gap=segment_gap,
             hard_segment=hard_segment,
         )
+
+        # Bug 1 — merge ultra-short fragments into an adjacent call so no word
+        # is synthesized in isolation (Parler emits near-silence for a lone
+        # 1-particle fragment, dropping it from the audio). Text is moved, never
+        # dropped.
+        segments = merge_tiny_segments(segments)
+
+        # Coverage assertion (Bug 1): the ordered concatenation of all segment
+        # texts MUST reconstruct the input text character-for-character
+        # (ignoring only whitespace). If any characters are missing, fail
+        # loudly rather than silently drop words from the audio.
+        planned_chars = _norm_ws("".join(seg for seg, _l, _g in segments))
+        expected_chars = _norm_ws(text)
+        if planned_chars != expected_chars:
+            missing = "".join(c for c in expected_chars if c not in planned_chars)
+            log.error(
+                "TTS coverage check FAILED: segments dropped characters. "
+                "expected=%r planned=%r missing=%r",
+                expected_chars, planned_chars, missing,
+            )
+            raise AssertionError(
+                "TTS segment coverage lost characters from the input text "
+                f"(missing: {missing!r}). Refusing to synthesize incomplete audio."
+            )
 
         # Decide which language's voice narrates each segment (Task 2). In
         # "unified" mode a short inline fragment borrows its neighbour's voice
