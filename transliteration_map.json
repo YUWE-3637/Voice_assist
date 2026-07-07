@@ -1,0 +1,152 @@
+{
+  "_README": [
+    "Language-keyed Latin->native transliteration + spell-out data for TTS normalization.",
+    "Applied AFTER the pronunciation lexicon, as a safety net so no Latin token reaches an Indic",
+    "voice un-rendered. Per language:",
+    "  letters : spoken NAME of each Latin letter A-Z in native script (used to spell out an unknown",
+    "            all-caps acronym that isn't in pronunciation_lexicon.json).",
+    "  digits  : native words for 0-9 (fallback number reading when indic_numtowords lacks the lang).",
+    "  words   : curated English loanword -> native spelling (business/legal vocabulary the assistant",
+    "            actually uses). Matched whole-word, case-insensitive. Edit by ear freely.",
+    "  translit: rule pieces for the automatic character-level fallback (proper abugida assembly):",
+    "     consonants          : single Latin consonant -> PURE native consonant (with virama).",
+    "     digraph_consonants  : two-letter consonant clusters -> pure native consonant.",
+    "     vowel_signs         : vowel -> DEPENDENT sign (attaches to preceding consonant; 'a' = inherent = '').",
+    "     independent_vowels  : vowel -> INDEPENDENT letter (word-initial or after another vowel).",
+    "  The engine greedily matches consonant (digraph first) then a following vowel, combining C+V into",
+    "  one akshara; a bare consonant keeps its virama; a bare vowel uses its independent form.",
+    "Tamil ('ta') is fully seeded. hi/te/ml/kn have letters+digits seeded and words/translit scaffolded",
+    "with TODO — until 'translit' is filled for a language, unknown Latin words there fall back to",
+    "letter-by-letter spelling (still native script, just less fluent)."
+  ],
+
+  "ta": {
+    "letters": {
+      "A": "ஏ", "B": "பி", "C": "சி", "D": "டி", "E": "இ", "F": "எஃப்",
+      "G": "ஜி", "H": "ஏச்", "I": "ஐ", "J": "ஜே", "K": "கே", "L": "எல்",
+      "M": "எம்", "N": "என்", "O": "ஓ", "P": "பி", "Q": "க்யூ", "R": "ஆர்",
+      "S": "எஸ்", "T": "டி", "U": "யூ", "V": "வி", "W": "டபிள்யூ",
+      "X": "எக்ஸ்", "Y": "வை", "Z": "செட்"
+    },
+    "digits": {
+      "0": "பூஜ்ஜியம்", "1": "ஒன்று", "2": "இரண்டு", "3": "மூன்று",
+      "4": "நான்கு", "5": "ஐந்து", "6": "ஆறு", "7": "ஏழு", "8": "எட்டு",
+      "9": "ஒன்பது"
+    },
+    "words": {
+      "company": "கம்பெனி", "business": "பிசினஸ்", "partner": "பார்ட்னர்",
+      "partners": "பார்ட்னர்ஸ்", "director": "டைரக்டர்", "directors": "டைரக்டர்ஸ்",
+      "shareholder": "ஷேர்ஹோல்டர்", "shareholders": "ஷேர்ஹோல்டர்ஸ்",
+      "document": "டாக்குமெண்ட்", "documents": "டாக்குமெண்ட்ஸ்",
+      "registration": "ரெஜிஸ்ட்ரேஷன்", "register": "ரெஜிஸ்டர்",
+      "step": "ஸ்டெப்", "plan": "பிளான்", "account": "அக்கவுண்ட்",
+      "form": "ஃபார்ம்", "online": "ஆன்லைன்", "website": "வெப்சைட்",
+      "number": "நம்பர்", "apply": "அப்ளை", "payment": "பேமெண்ட்",
+      "link": "லிங்க்", "service": "சர்வீஸ்", "tax": "டேக்ஸ்", "file": "ஃபைல்",
+      "filing": "ஃபைலிங்", "status": "ஸ்டேட்டஸ்", "certificate": "சர்டிஃபிகேட்",
+      "license": "லைசென்ஸ்", "brand": "பிராண்ட்", "process": "ப்ராசஸ்",
+      "details": "டீடெய்ல்ஸ்", "update": "அப்டேட்", "customer": "கஸ்டமர்",
+      "balance": "பேலன்ஸ்", "sheet": "ஷீட்", "return": "ரிட்டர்ன்",
+      "office": "ஆபீஸ்", "address": "அட்ரஸ்", "email": "இமெயில்",
+      "contact": "கான்டாக்ட்", "okay": "ஓகே", "sir": "சார்", "madam": "மேடம்",
+      "trademark": "ட்ரேட்மார்க்", "renewal": "ரெனீவல்", "penalty": "பெனால்டி",
+      "deadline": "டெட்லைன்", "rental": "ரெண்டல்", "agreement": "அக்ரிமெண்ட்",
+      "card": "கார்ட்", "bank": "பேங்க்", "loan": "லோன்", "profit": "ப்ராஃபிட்",
+      "company's": "கம்பெனியோட"
+    },
+    "translit": {
+      "digraph_consonants": {
+        "sh": "ஷ்", "ch": "ச்", "th": "த்", "ph": "ஃப்", "kh": "க்",
+        "gh": "க்", "ng": "ங்", "ny": "ஞ்", "ck": "க்"
+      },
+      "consonants": {
+        "b": "ப்", "c": "க்", "d": "ட்", "f": "ஃப்", "g": "க்", "h": "ஹ்",
+        "j": "ஜ்", "k": "க்", "l": "ல்", "m": "ம்", "n": "ன்", "p": "ப்",
+        "q": "க்", "r": "ர்", "s": "ஸ்", "t": "ட்", "v": "வ்", "w": "வ்",
+        "x": "க்ஸ்", "y": "ய்", "z": "ஸ்"
+      },
+      "vowel_signs": {
+        "aa": "ா", "ee": "ீ", "oo": "ூ", "ai": "ை", "au": "ௌ",
+        "a": "", "e": "ெ", "i": "ி", "o": "ொ", "u": "ு"
+      },
+      "independent_vowels": {
+        "aa": "ஆ", "ee": "ஈ", "oo": "ஊ", "ai": "ஐ", "au": "ஔ",
+        "a": "அ", "e": "எ", "i": "இ", "o": "ஒ", "u": "உ"
+      }
+    }
+  },
+
+  "hi": {
+    "letters": {
+      "A": "ए", "B": "बी", "C": "सी", "D": "डी", "E": "ई", "F": "एफ़",
+      "G": "जी", "H": "एच", "I": "आई", "J": "जे", "K": "के", "L": "एल",
+      "M": "एम", "N": "एन", "O": "ओ", "P": "पी", "Q": "क्यू", "R": "आर",
+      "S": "एस", "T": "टी", "U": "यू", "V": "वी", "W": "डब्ल्यू",
+      "X": "एक्स", "Y": "वाई", "Z": "ज़ेड"
+    },
+    "digits": {
+      "0": "शून्य", "1": "एक", "2": "दो", "3": "तीन", "4": "चार",
+      "5": "पाँच", "6": "छह", "7": "सात", "8": "आठ", "9": "नौ"
+    },
+    "words": {
+      "company": "कंपनी", "business": "बिज़नेस", "document": "डॉक्यूमेंट",
+      "registration": "रजिस्ट्रेशन", "payment": "पेमेंट", "online": "ऑनलाइन",
+      "_TODO": "Extend the Hindi loanword list by ear."
+    },
+    "translit": {
+      "_TODO": "Seed Devanagari consonants/vowel_signs/independent_vowels for Hindi auto-transliteration; until then unknown Latin words fall back to letter-spelling.",
+      "digraph_consonants": {},
+      "consonants": {},
+      "vowel_signs": {},
+      "independent_vowels": {}
+    }
+  },
+
+  "te": {
+    "letters": {
+      "A": "ఏ", "B": "బి", "C": "సి", "D": "డి", "E": "ఇ", "F": "ఎఫ్",
+      "G": "జి", "H": "హెచ్", "I": "ఐ", "J": "జే", "K": "కే", "L": "ఎల్",
+      "M": "ఎం", "N": "ఎన్", "O": "ఓ", "P": "పి", "Q": "క్యూ", "R": "ఆర్",
+      "S": "ఎస్", "T": "టి", "U": "యు", "V": "వి", "W": "డబ్ల్యూ",
+      "X": "ఎక్స్", "Y": "వై", "Z": "జెడ్"
+    },
+    "digits": {
+      "0": "సున్నా", "1": "ఒకటి", "2": "రెండు", "3": "మూడు", "4": "నాలుగు",
+      "5": "ఐదు", "6": "ఆరు", "7": "ఏడు", "8": "ఎనిమిది", "9": "తొమ్మిది"
+    },
+    "words": {"_TODO": "Seed Telugu loanwords by ear."},
+    "translit": {"_TODO": "Seed Telugu abugida rules.", "digraph_consonants": {}, "consonants": {}, "vowel_signs": {}, "independent_vowels": {}}
+  },
+
+  "ml": {
+    "letters": {
+      "A": "ഏ", "B": "ബി", "C": "സി", "D": "ഡി", "E": "ഇ", "F": "എഫ്",
+      "G": "ജി", "H": "എച്ച്", "I": "ഐ", "J": "ജെ", "K": "കെ", "L": "എൽ",
+      "M": "എം", "N": "എൻ", "O": "ഓ", "P": "പി", "Q": "ക്യൂ", "R": "ആർ",
+      "S": "എസ്", "T": "ടി", "U": "യു", "V": "വി", "W": "ഡബ്ല്യു",
+      "X": "എക്സ്", "Y": "വൈ", "Z": "സെഡ്"
+    },
+    "digits": {
+      "0": "പൂജ്യം", "1": "ഒന്ന്", "2": "രണ്ട്", "3": "മൂന്ന്", "4": "നാല്",
+      "5": "അഞ്ച്", "6": "ആറ്", "7": "ഏഴ്", "8": "എട്ട്", "9": "ഒമ്പത്"
+    },
+    "words": {"_TODO": "Seed Malayalam loanwords by ear."},
+    "translit": {"_TODO": "Seed Malayalam abugida rules.", "digraph_consonants": {}, "consonants": {}, "vowel_signs": {}, "independent_vowels": {}}
+  },
+
+  "kn": {
+    "letters": {
+      "A": "ಎ", "B": "ಬಿ", "C": "ಸಿ", "D": "ಡಿ", "E": "ಇ", "F": "ಎಫ್",
+      "G": "ಜಿ", "H": "ಹೆಚ್", "I": "ಐ", "J": "ಜೆ", "K": "ಕೆ", "L": "ಎಲ್",
+      "M": "ಎಂ", "N": "ಎನ್", "O": "ಓ", "P": "ಪಿ", "Q": "ಕ್ಯೂ", "R": "ಆರ್",
+      "S": "ಎಸ್", "T": "ಟಿ", "U": "ಯು", "V": "ವಿ", "W": "ಡಬ್ಲ್ಯೂ",
+      "X": "ಎಕ್ಸ್", "Y": "ವೈ", "Z": "ಜೆಡ್"
+    },
+    "digits": {
+      "0": "ಸೊನ್ನೆ", "1": "ಒಂದು", "2": "ಎರಡು", "3": "ಮೂರು", "4": "ನಾಲ್ಕು",
+      "5": "ಐದು", "6": "ಆರು", "7": "ಏಳು", "8": "ಎಂಟು", "9": "ಒಂಬತ್ತು"
+    },
+    "words": {"_TODO": "Seed Kannada loanwords by ear."},
+    "translit": {"_TODO": "Seed Kannada abugida rules.", "digraph_consonants": {}, "consonants": {}, "vowel_signs": {}, "independent_vowels": {}}
+  }
+}

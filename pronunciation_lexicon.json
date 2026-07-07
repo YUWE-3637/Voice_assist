@@ -1,0 +1,106 @@
+{
+  "_README": [
+    "Language-keyed acronym/term pronunciation lexicon for TTS normalization.",
+    "Structure:  { <lang>: { <TERM>: { 'say': 'word'|'letters', 'text': '<native-script rendering>' } } }",
+    "  say='letters' : the term is spelled out; 'text' is the letters already rendered as space-separated",
+    "                  native syllables (e.g. Tamil DSC -> 'டி எஸ் சி').",
+    "  say='word'    : the term is pronounced as a single word; 'text' is that word in native script",
+    "                  with corrected vowels (e.g. Tamil PAN -> 'பான்', not letter-by-letter).",
+    "Matching is whole-word and case-insensitive on the TERM key. This lexicon is applied BEFORE",
+    "the automatic Latin->native transliteration, so curated terms bypass the rough auto path.",
+    "Non-coders can edit the 'text' values by ear per language without touching any code.",
+    "Tamil ('ta') is fully seeded. Other languages are scaffolded: 'hi' has the core set (used by the",
+    "cross-language test); 'te'/'ml'/'kn' carry a few anchors + TODO; 'en' keeps English letter-names.",
+    "TODO markers below flag entries that still need a native-speaker pass."
+  ],
+
+  "ta": {
+    "GST":    {"say": "letters", "text": "ஜி எஸ் டி"},
+    "GSTIN":  {"say": "letters", "text": "ஜி எஸ் டி ஐ என்"},
+    "PAN":    {"say": "word",    "text": "பான்"},
+    "TAN":    {"say": "word",    "text": "டான்"},
+    "DIN":    {"say": "word",    "text": "டின்"},
+    "DSC":    {"say": "letters", "text": "டி எஸ் சி"},
+    "TDS":    {"say": "letters", "text": "டி டி எஸ்"},
+    "ITR":    {"say": "letters", "text": "ஐ டி ஆர்"},
+    "LLP":    {"say": "letters", "text": "எல் எல் பி"},
+    "ROC":    {"say": "letters", "text": "ஆர் ஓ சி"},
+    "MCA":    {"say": "letters", "text": "எம் சி ஏ"},
+    "MSME":   {"say": "letters", "text": "எம் எஸ் எம் இ"},
+    "AOA":    {"say": "letters", "text": "ஏ ஓ ஏ"},
+    "MOA":    {"say": "letters", "text": "எம் ஓ ஏ"},
+    "NOC":    {"say": "letters", "text": "என் ஓ சி"},
+    "IEC":    {"say": "letters", "text": "ஐ இ சி"},
+    "ESI":    {"say": "letters", "text": "இ எஸ் ஐ"},
+    "PF":     {"say": "letters", "text": "பி எஃப்"},
+    "HUF":    {"say": "letters", "text": "ஏச் யூ எஃப்"},
+    "FSSAI":  {"say": "letters", "text": "எஃப் எஸ் எஸ் ஏ ஐ"},
+    "UPI":    {"say": "letters", "text": "யூ பி ஐ"},
+    "EMI":    {"say": "word",    "text": "இ எம் ஐ"},
+    "NRI":    {"say": "letters", "text": "என் ஆர் ஐ"},
+    "TCS":    {"say": "letters", "text": "டி சி எஸ்"},
+    "CIN":    {"say": "letters", "text": "சி ஐ என்"},
+    "UDIN":   {"say": "word",    "text": "யூ டின்"},
+    "OTP":    {"say": "letters", "text": "ஓ டி பி"},
+    "KYC":    {"say": "letters", "text": "கே வை சி"},
+    "IFSC":   {"say": "letters", "text": "ஐ எஃப் எஸ் சி"},
+    "NEFT":   {"say": "word",    "text": "நெஃப்ட்"},
+    "RBI":    {"say": "letters", "text": "ஆர் பி ஐ"},
+    "SMS":    {"say": "letters", "text": "எஸ் எம் எஸ"},
+    "IRDAI":  {"say": "letters", "text": "ஐ ஆர் டி ஏ ஐ"},
+    "AADHAAR":{"say": "word",    "text": "ஆதார்"},
+    "AADHAR": {"say": "word",    "text": "ஆதார்"},
+    "OPC":    {"say": "letters", "text": "ஓ பி சி"},
+    "DGFT":   {"say": "letters", "text": "டி ஜி எஃப் டி"},
+    "TM":     {"say": "letters", "text": "டி எம்"},
+    "IP":     {"say": "letters", "text": "ஐ பி"},
+    "NGO":    {"say": "letters", "text": "என் ஜி ஓ"}
+  },
+
+  "hi": {
+    "GST":    {"say": "letters", "text": "जी एस टी"},
+    "GSTIN":  {"say": "letters", "text": "जी एस टी आई एन"},
+    "PAN":    {"say": "word",    "text": "पैन"},
+    "TAN":    {"say": "word",    "text": "टैन"},
+    "DIN":    {"say": "word",    "text": "डिन"},
+    "DSC":    {"say": "letters", "text": "डी एस सी"},
+    "TDS":    {"say": "letters", "text": "टी डी एस"},
+    "ITR":    {"say": "letters", "text": "आई टी आर"},
+    "LLP":    {"say": "letters", "text": "एल एल पी"},
+    "ROC":    {"say": "letters", "text": "आर ओ सी"},
+    "MSME":   {"say": "letters", "text": "एम एस एम ई"},
+    "AADHAAR":{"say": "word",    "text": "आधार"},
+    "OTP":    {"say": "letters", "text": "ओ टी पी"},
+    "KYC":    {"say": "letters", "text": "के वाई सी"}
+  },
+
+  "te": {
+    "GST":    {"say": "letters", "text": "జి ఎస్ టి"},
+    "PAN":    {"say": "word",    "text": "పాన్"},
+    "DSC":    {"say": "letters", "text": "డి ఎస్ సి"},
+    "AADHAAR":{"say": "word",    "text": "ఆధార్"},
+    "_TODO":  "Seed the full acronym set for Telugu by ear (mirror the 'ta' keys)."
+  },
+
+  "ml": {
+    "GST":    {"say": "letters", "text": "ജി എസ് ടി"},
+    "PAN":    {"say": "word",    "text": "പാൻ"},
+    "DSC":    {"say": "letters", "text": "ഡി എസ് സി"},
+    "AADHAAR":{"say": "word",    "text": "ആധാർ"},
+    "_TODO":  "Seed the full acronym set for Malayalam by ear (mirror the 'ta' keys)."
+  },
+
+  "kn": {
+    "GST":    {"say": "letters", "text": "ಜಿ ಎಸ್ ಟಿ"},
+    "PAN":    {"say": "word",    "text": "ಪಾನ್"},
+    "DSC":    {"say": "letters", "text": "ಡಿ ಎಸ್ ಸಿ"},
+    "AADHAAR":{"say": "word",    "text": "ಆಧಾರ್"},
+    "_TODO":  "Seed the full acronym set for Kannada by ear (mirror the 'ta' keys)."
+  },
+
+  "en": {
+    "_NOTE": "English voice keeps English letter-name spelling (handled by expand_acronyms); this block is only for word-pronounced overrides.",
+    "NEFT":   {"say": "word", "text": "neft"},
+    "AADHAAR":{"say": "word", "text": "aadhaar"}
+  }
+}

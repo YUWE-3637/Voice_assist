@@ -16,13 +16,20 @@ shaky tie-break silently route a number to the wrong language. This is the
 direct fix for the "Tamil sentence speaks numbers in Hindi" failure mode.
 """
 
+import json
 import re
+from pathlib import Path
+
 from indic_numtowords import num2words as _inum
 
-from segmenter_v3 import detect_lang, detect_lang_scored, segment_by_language
+from segmenter_v3 import detect_lang, detect_lang_scored, segment_by_language, SCRIPT_RANGES
 from logging_config import get_logger
 
 log = get_logger(__name__)
+
+_DATA_DIR = Path(__file__).resolve().parent
+_LEXICON_PATH = _DATA_DIR / "pronunciation_lexicon.json"
+_TRANSLIT_PATH = _DATA_DIR / "transliteration_map.json"
 
 
 # ------------------------------------------------------------------
@@ -161,6 +168,266 @@ def expand_acronyms(text: str, sep: str = LETTER_SEP) -> str:
 
 
 # ------------------------------------------------------------------
+# Language-keyed normalization: pronunciation lexicon, Latin->native
+# transliteration, unsupported-char stripping, residual validation.
+#
+# Design: every function here takes a target `lang` code and applies THAT
+# language's script/rules. The per-segment voice language (from segmentation +
+# lang_router routing) selects the ruleset, so a multi-language reply is
+# normalized segment-by-segment, each in its own language. Data lives in
+# editable JSON (pronunciation_lexicon.json / transliteration_map.json) so
+# non-coders can tune pronunciations per language without touching this logic.
+# ------------------------------------------------------------------
+
+# Languages we render into native script. Anything else (incl. "en") keeps the
+# Latin/English path (English letter-name acronym spelling, no transliteration).
+INDIC_TTS_LANGS = {"ta", "hi", "te", "ml", "kn", "bn", "gu", "mr", "pa", "or", "as"}
+
+# Punctuation that maps to natural speech pauses and is allowed to remain in the
+# TTS-bound text of any language (everything else non-script is a residual).
+_ALLOWED_PUNCT = set(" \t\n.,!?;:'\"()-–—…।‌‍")
+
+_lexicon_cache: dict | None = None
+_translit_cache: dict | None = None
+
+
+def _load_json(path: Path) -> dict:
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_lexicon(path: Path | str = _LEXICON_PATH) -> dict:
+    """Load (and cache) the language-keyed acronym pronunciation lexicon."""
+    global _lexicon_cache
+    if _lexicon_cache is None:
+        _lexicon_cache = _load_json(Path(path))
+    return _lexicon_cache
+
+
+def load_translit_map(path: Path | str = _TRANSLIT_PATH) -> dict:
+    """Load (and cache) the language-keyed transliteration/spell-out data."""
+    global _translit_cache
+    if _translit_cache is None:
+        _translit_cache = _load_json(Path(path))
+    return _translit_cache
+
+
+# Markdown / formatting / symbol characters that break TTS and carry no speech
+# value. Stripped (replaced with a space) regardless of language.
+_UNSUPPORTED_RE = re.compile(r"[*_#`~>|\[\]{}<>^=\\/@+•·►▪◦●]+")
+# Emoji / pictographs / symbol blocks — removed outright.
+_EMOJI_RE = re.compile(
+    "[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF\U00002190-\U000021FF\U00002B00-\U00002BFF️]"
+)
+
+
+def strip_unsupported(text: str) -> str:
+    """Remove markdown, emoji and stray symbols that garble TTS (Req 4).
+
+    Language-agnostic: keeps letters (any script), digits and speech-mapping
+    punctuation; drops formatting characters and pictographs. Collapses the
+    whitespace it introduces.
+    """
+    text = _EMOJI_RE.sub(" ", text)
+    text = _UNSUPPORTED_RE.sub(" ", text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+def _lexicon_for(lang: str) -> dict:
+    entries = load_lexicon().get(lang, {})
+    # Skip metadata keys (leading underscore) so they never match a token.
+    return {k: v for k, v in entries.items() if not k.startswith("_")}
+
+
+def apply_pronunciation_lexicon(text: str, lang: str) -> str:
+    """Replace curated acronyms/terms with their native-script pronunciation (Req 3).
+
+    Whole-word, case-insensitive match on the lexicon keys for `lang`. Each
+    entry's `text` is the exact native rendering (letters pre-spelled for
+    say='letters', a single word for say='word'). Runs BEFORE automatic
+    transliteration so curated terms bypass the rough auto path. Longest keys
+    first so e.g. GSTIN wins over GST.
+    """
+    entries = _lexicon_for(lang)
+    if not entries:
+        return text
+    keys = sorted(entries, key=len, reverse=True)
+    pattern = re.compile(
+        r"\b(" + "|".join(re.escape(k) for k in keys) + r")\b", re.IGNORECASE
+    )
+    # Map upper-cased key -> replacement for case-insensitive lookup.
+    upper = {k.upper(): v["text"] for k, v in entries.items()}
+    return pattern.sub(lambda m: upper[m.group(1).upper()], text)
+
+
+def _spell_letters_native(token: str, lang: str) -> str:
+    """Spell an all-caps token letter-by-letter using `lang`'s letter names."""
+    letters = load_translit_map().get(lang, {}).get("letters", {})
+    if not letters:
+        return token
+    out = [letters.get(ch.upper()) for ch in token if ch.isalpha()]
+    return " ".join(p for p in out if p)
+
+
+def _translit_word_native(word: str, lang: str) -> str:
+    """Character-level abugida transliteration of one lowercase Latin word.
+
+    Greedy: match a consonant (digraph first) then an optional following vowel,
+    combining C+V into a single akshara; a bare consonant keeps its virama; a
+    bare vowel uses its independent form. Returns "" if the language's translit
+    rules aren't seeded yet (caller then falls back to letter-spelling).
+    """
+    rules = load_translit_map().get(lang, {}).get("translit", {})
+    cons = {**rules.get("consonants", {}), **rules.get("digraph_consonants", {})}
+    vsign = rules.get("vowel_signs", {})
+    ivow = rules.get("independent_vowels", {})
+    if not cons or not vsign:
+        return ""
+
+    w = word.lower()
+    # Longest-match key lists (digraphs before singles).
+    cons_keys = sorted(cons, key=len, reverse=True)
+    vow_keys = sorted(set(vsign) | set(ivow), key=len, reverse=True)
+
+    out: list[str] = []
+    i = 0
+    n = len(w)
+    while i < n:
+        # try consonant (+ optional vowel)
+        ck = next((k for k in cons_keys if w.startswith(k, i)), None)
+        if ck:
+            base = cons[ck]
+            i += len(ck)
+            vk = next((k for k in vow_keys if w.startswith(k, i)), None)
+            if vk is not None and vk in vsign:
+                # strip the pure-consonant virama, attach the vowel sign
+                out.append(base.rstrip("்") + vsign[vk])
+                i += len(vk)
+            else:
+                out.append(base)  # bare consonant keeps virama
+            continue
+        # try standalone vowel
+        vk = next((k for k in vow_keys if w.startswith(k, i)), None)
+        if vk is not None and vk in ivow:
+            out.append(ivow[vk])
+            i += len(vk)
+            continue
+        # unknown char (shouldn't happen for pure Latin words): skip it
+        i += 1
+    return "".join(out)
+
+
+_LATIN_TOKEN_RE = re.compile(r"[A-Za-z]+")
+
+
+def transliterate_latin(text: str, lang: str) -> str:
+    """Render any remaining Latin word into `lang`'s native script (Req 1).
+
+    Order per token: curated loanword -> (all-caps leftover) native letter
+    spell-out -> automatic abugida transliteration -> native letter spell-out
+    fallback. Non-Latin text is untouched. For non-Indic `lang` (e.g. "en")
+    this is a no-op. Guarantees no bare Latin word survives for an Indic voice.
+    """
+    if lang not in INDIC_TTS_LANGS:
+        return text
+    words = load_translit_map().get(lang, {}).get("words", {})
+    words = {k.lower(): v for k, v in words.items() if not k.startswith("_")}
+
+    def _sub(m: "re.Match[str]") -> str:
+        tok = m.group(0)
+        low = tok.lower()
+        if low in words:
+            return words[low]
+        # An all-caps leftover (acronym not in the lexicon) reads best spelled.
+        if tok.isupper() and len(tok) >= 2:
+            spelled = _spell_letters_native(tok, lang)
+            if spelled:
+                return spelled
+        auto = _translit_word_native(tok, lang)
+        if auto:
+            return auto
+        return _spell_letters_native(tok, lang) or tok
+
+    return _LATIN_TOKEN_RE.sub(_sub, text)
+
+
+def _script_range_for(lang: str):
+    return SCRIPT_RANGES.get(lang)
+
+
+def validate_normalized(text: str, lang: str) -> list[str]:
+    """Return residual tokens NOT in `lang`'s script/allowed punctuation (Req 6).
+
+    Residuals are runs of Latin letters, runs of digits, or individual stray
+    symbols — anything the Indic voice can't pronounce in-language. Logs a
+    WARNING listing them (does not raise: a stray char should degrade, not
+    crash, one segment). Always returns [] for non-Indic `lang`.
+    """
+    rng = _script_range_for(lang)
+    if lang not in INDIC_TTS_LANGS or rng is None:
+        return []
+    lo, hi = rng
+    residuals: list[str] = []
+    buf = ""
+    buf_kind = None  # "latin" | "digit"
+
+    def flush():
+        nonlocal buf, buf_kind
+        if buf:
+            residuals.append(buf)
+        buf, buf_kind = "", None
+
+    for ch in text:
+        code = ord(ch)
+        if lo <= code <= hi or ch in _ALLOWED_PUNCT:
+            flush()
+            continue
+        if ("A" <= ch <= "Z") or ("a" <= ch <= "z"):
+            if buf_kind != "latin":
+                flush()
+                buf_kind = "latin"
+            buf += ch
+        elif ch.isdigit():
+            if buf_kind != "digit":
+                flush()
+                buf_kind = "digit"
+            buf += ch
+        else:
+            flush()
+            residuals.append(ch)
+    flush()
+
+    if residuals:
+        log.warning(
+            "residual non-%s tokens after normalization: %r | text=%r",
+            lang, residuals, text[:120],
+        )
+    return residuals
+
+
+def normalize_for_voice(text: str, lang: str) -> str:
+    """Full per-segment normalization keyed on the segment's VOICE language.
+
+    This is the safety net applied just before synthesis, once the target
+    language of a segment is known:
+      1. strip markdown/emoji/symbols (Req 4),
+      2. for an Indic voice: pronunciation lexicon (Req 3) then Latin->native
+         transliteration (Req 1), then residual validation/logging (Req 6),
+      3. for the English voice: keep English letter-name acronym spelling.
+    Numbers/currency/dates are already expanded upstream per segment language,
+    so they are not repeated here.
+    """
+    text = strip_unsupported(text)
+    if lang in INDIC_TTS_LANGS:
+        text = apply_pronunciation_lexicon(text, lang)
+        text = transliterate_latin(text, lang)
+        validate_normalized(text, lang)
+    else:
+        text = expand_acronyms(text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+# ------------------------------------------------------------------
 # Numbers / currency / dates / IDs / phones
 # ------------------------------------------------------------------
 
@@ -199,6 +466,24 @@ _SENT_SPLIT_RE = re.compile(r"(?<=[.!?\u0964])\s+")
 #     except Exception:
 #         return _inum(int(value), lang="en")
 
+def _native_digits_fallback(n: int, lang: str) -> str | None:
+    """Read an integer digit-by-digit using the per-language `digits` map.
+
+    Req 2 fallback: when indic_numtowords doesn't support `lang`, this still
+    yields NATIVE-script output (digit-by-digit, no lakh/crore grouping — the
+    library handles grouping for the languages it supports) instead of silently
+    dropping to English. Returns None if the language has no seeded digit map.
+    """
+    digits = load_translit_map().get(lang, {}).get("digits", {})
+    digits = {k: v for k, v in digits.items() if not k.startswith("_")}
+    if not digits:
+        return None
+    out = [digits.get(ch) for ch in str(abs(n))]
+    if any(p is None for p in out):
+        return None
+    return " ".join(out)
+
+
 def _cardinal(value: int | str, lang: str) -> str:
     if isinstance(value, str) and not value.strip():
         return _inum(0, lang=lang)
@@ -211,7 +496,10 @@ def _cardinal(value: int | str, lang: str) -> str:
     try:
         return _inum(n, lang=lang)
     except Exception:
-        return _inum(n, lang="en")
+        # Library lacks this language: prefer a NATIVE digit-by-digit reading
+        # over an English fallback, so the number still matches the voice.
+        native = _native_digits_fallback(n, lang)
+        return native if native is not None else _inum(n, lang="en")
 
 
 def _digit_word(digit: str, lang: str) -> str:
@@ -220,7 +508,9 @@ def _digit_word(digit: str, lang: str) -> str:
     try:
         return _inum(int(digit), lang=lang)
     except Exception:
-        return ENGLISH_DIGITS[digit]
+        digits = load_translit_map().get(lang, {}).get("digits", {})
+        val = digits.get(digit)
+        return val if val and not val.startswith("_") else ENGLISH_DIGITS[digit]
 
 
 def _say_digits(digits: str, lang: str = "en") -> str:
@@ -257,6 +547,13 @@ def _spell_id(token: str, lang: str = "en") -> str:
     spoken = ". ".join(", ".join(g) for g in groups if g)
     return spoken.strip(" ,.")
 
+
+# Per-language spoken word for the rupee, so a currency amount inside a native
+# sentence is fully in-language (Req 2). Falls back to English "rupees".
+CURRENCY_WORDS = {
+    "ta": "ரூபாய்", "hi": "रुपये", "te": "రూపాయలు", "ml": "രൂപ",
+    "kn": "ರೂಪಾಯಿ", "bn": "টাকা", "gu": "રૂપિયા", "mr": "रुपये", "en": "rupees",
+}
 
 _ID_RE = re.compile(
     r"\b(?=[A-Z0-9/_.-]*[A-Z])(?=[A-Z0-9/_.-]*[0-9])"
@@ -386,6 +683,52 @@ def normalize_entities(text: str, default_lang: str | None = None) -> str:
     return " ".join(result)
 
 
+_CURRENCY_PRE_RE = re.compile(
+    r"(?:Rs\.?|₹)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:rupees|rs\b)",
+    re.IGNORECASE,
+)
+
+
+def _expand_currency_in_lang(text: str, lang: str) -> str:
+    """Expand 'Rs 2500' / '₹2500' / '2500 rupees' into spoken words in `lang`.
+
+    Runs BEFORE language segmentation so the Latin currency marker ('Rs') can't
+    carve the amount into its own English segment — which is what made a rupee
+    amount inside a Tamil sentence come out in English (Req 2). The rupee word
+    is taken from CURRENCY_WORDS per language.
+    """
+    rupees_word = CURRENCY_WORDS.get(lang, CURRENCY_WORDS["en"])
+
+    def _sub(m: "re.Match[str]") -> str:
+        amount = m.group(1) or m.group(2)
+        if "." in amount:
+            intp, decp = amount.replace(",", "").split(".", 1)
+            paise = _cardinal(decp.ljust(2, "0")[:2], lang)
+            paise_word = "paise" if lang == "en" else "பைசா" if lang == "ta" else "paise"
+            return f"{_number_words(intp, lang)} {rupees_word} {paise_word} {paise}"
+        return f"{_number_words(amount, lang)} {rupees_word}"
+
+    return _CURRENCY_PRE_RE.sub(_sub, text)
+
+
+def normalize_currency_pre(text: str) -> str:
+    """Per-sentence currency expansion keyed on each sentence's detected language.
+
+    Native script wins (confidence 1.0), so a Tamil sentence's rupee amount is
+    spoken in Tamil; a purely English/romanized sentence falls back to English.
+    """
+    # Collapse "Rs." -> "Rs " first: otherwise the trailing period makes the
+    # sentence splitter orphan the amount ("...Rs." | "2500 ...").
+    text = re.sub(r"\bRs\.\s*", "Rs ", text)
+    out = []
+    for sent in _SENT_SPLIT_RE.split(text):
+        if not sent.strip():
+            continue
+        lang = detect_lang(sent, default="en")
+        out.append(_expand_currency_in_lang(sent, lang))
+    return " ".join(out) if out else text
+
+
 def normalize_by_language_segments(text: str, default_lang: str = "en") -> str:
     """
     Segment first, then normalize entities in each segment's language. This is
@@ -455,18 +798,31 @@ def split_turns(
 
 def preprocess(
     text: str,
-    expand_acronyms_flag: bool = True,
+    expand_acronyms_flag: bool = False,
     normalize_numbers: bool = True,
     letter_sep: str = LETTER_SEP,
     default_lang: str = "en",
     segment_before_numbers: bool = True,
 ) -> str:
     """
-    Run language-aware entity normalization, then acronym/abbreviation
-    expansion for any remaining standalone tokens (KYC, PAN, RBI, GST, hrs).
+    Language-agnostic text-stage preprocessing: strip unsupported characters,
+    apply romanized-word overrides, then expand numbers/currency/dates per
+    segment language.
+
+    Acronyms/loanwords are NO LONGER spelled here by default: the correct
+    spelling depends on the VOICE that will speak each segment (an English
+    voice wants "pee ay en", a Tamil voice wants "பான்"), which is only known
+    at synthesis time. `code_switch_tts_v3.synthesize()` calls
+    `normalize_for_voice()` per segment keyed on the resolved voice language.
+    Pass `expand_acronyms_flag=True` for the legacy English-only spell-out
+    (used when there is no per-voice synthesis stage downstream).
     """
+    text = strip_unsupported(text)
     text = apply_romanized_overrides(text)
     if normalize_numbers:
+        # Currency first, keyed on each sentence's own language, so the Latin
+        # "Rs"/"₹" marker doesn't split a native amount into an English segment.
+        text = normalize_currency_pre(text)
         if segment_before_numbers:
             text = normalize_by_language_segments(text, default_lang=default_lang)
         else:
