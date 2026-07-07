@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 import tts_normalize_v3 as tts_normalize
-from segmenter_v3 import segment_by_language
+from segmenter_v3 import segment_by_language, _split_long_run
 from logging_config import get_logger
 
 log = get_logger(__name__)
@@ -71,6 +71,35 @@ def _is_short_segment(text: str) -> bool:
 # the audio even though it's in the text. Fragments below this are merged into
 # an adjacent segment's call so every word is spoken (Bug 1).
 MIN_TTS_SEGMENT_CHARS = 12
+
+# --- Issue 1: prevent end-of-audio runaway/babble --------------------------
+# Parler's decoder defaults to max_length=2610 frames (~30s at 86 frames/s) with
+# do_sample=True, so past EOS it can hallucinate babble to fill the budget. We
+# scale max_new_tokens to each segment's length (measured real rate ≈ 7.5
+# frames/char for Tamil; we allow ~1.6x headroom so speech is never cut) and
+# cap it well under the default, which shrinks the window any runaway can fill.
+TTS_TOKENS_PER_CHAR = 12
+TTS_TOKENS_BASE = 80
+TTS_TOKENS_FLOOR = 150
+TTS_TOKENS_CAP = 1500
+# Keep each TTS generation sentence-sized so no single decode runs long enough
+# to degrade.
+TTS_MAX_SEGMENT_CHARS = 180
+
+
+def _token_budget(text: str) -> int:
+    """Scale max_new_tokens to the segment's character length (Issue 1)."""
+    return max(TTS_TOKENS_FLOOR, min(TTS_TOKENS_CAP, len(text) * TTS_TOKENS_PER_CHAR + TTS_TOKENS_BASE))
+
+
+def _is_meaningful_segment(text: str) -> bool:
+    """True if the segment has real speakable content (Issue 1).
+
+    Drops empty, whitespace-only, or punctuation/symbol-only fragments so the
+    model is never handed junk (a stray "." or "…") as an input — a common
+    trigger for tail hallucination when it's the last segment.
+    """
+    return any(ch.isalnum() for ch in text)
 
 
 def _norm_ws(text: str) -> str:
@@ -357,17 +386,23 @@ class IndicParlerEngine:
             "and clearly, with steady pacing."
         )
 
-    def _generate_array(self, segment: str, description: str):
+    def _generate_array(self, segment: str, description: str, max_new_tokens: int | None = None):
         # inference_mode() drops autograd tracking: lower latency and ~half the
         # activation memory for this autoregressive decode on CUDA.
+        if max_new_tokens is None:
+            max_new_tokens = _token_budget(segment)
         with self.torch.inference_mode():
             desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
             prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
+            # max_new_tokens (not the model's large default max_length) bounds the
+            # decode to just above the expected content length, so a runaway
+            # can't fill 30s of babble past EOS (Issue 1).
             generation = self.model.generate(
                 input_ids=desc_inputs.input_ids,
                 attention_mask=desc_inputs.attention_mask,
                 prompt_input_ids=prompt_inputs.input_ids,
                 prompt_attention_mask=prompt_inputs.attention_mask,
+                max_new_tokens=max_new_tokens,
             )
         # Cast to float32 in torch BEFORE .numpy(): NumPy has no bfloat16 dtype,
         # so converting a bf16/fp16 generation tensor directly raises
@@ -376,6 +411,32 @@ class IndicParlerEngine:
         # collapse the audio/time dimension to a 0-d scalar for very short
         # generations (e.g. "Hello."), which crashes downstream len(audio) calls.
         return generation.to(self.torch.float32).cpu().numpy().squeeze(0)
+
+    @staticmethod
+    def _trim_trailing(audio, sampling_rate: int, tail_margin_ms: int = 120,
+                       win_ms: int = 20, rms_threshold: float = 0.02):
+        """Trim trailing low-energy tail after the last speech (Issue 1).
+
+        Scans backward in short windows and cuts everything after the last
+        window whose RMS exceeds `rms_threshold`, keeping a small `tail_margin`
+        for natural decay. This removes trailing silence and the low-energy
+        babble/noise Parler tends to append at the very end of a clip, without
+        touching the actual speech.
+        """
+        import numpy as np
+
+        if audio.size == 0:
+            return audio
+        win = max(1, int(sampling_rate * win_ms / 1000))
+        last_voiced_end = 0
+        for start in range(0, len(audio) - win + 1, win):
+            w = audio[start:start + win]
+            if float(np.sqrt(np.mean(np.square(w)))) >= rms_threshold:
+                last_voiced_end = start + win
+        if last_voiced_end == 0:
+            return audio  # nothing crossed the threshold; leave as-is
+        keep = min(len(audio), last_voiced_end + int(sampling_rate * tail_margin_ms / 1000))
+        return audio[:keep]
 
     @staticmethod
     def _edge_fade(audio, sampling_rate: int, fade_ms: int = 5):
@@ -494,12 +555,30 @@ class IndicParlerEngine:
         # dropped.
         segments = merge_tiny_segments(segments)
 
+        # Issue 1 — drop empty / whitespace / punctuation-only segments so the
+        # model is never handed junk (a stray "." or "…") as an input, a common
+        # trigger for tail hallucination.
+        segments = [(s, l, g) for s, l, g in segments if _is_meaningful_segment(s)]
+
+        # Issue 1 — keep each TTS generation sentence-sized so no single decode
+        # runs long enough to degrade into babble.
+        split: list[tuple[str, str, float]] = []
+        for seg_text, seg_lang, seg_gap in segments:
+            pieces = _split_long_run(seg_text, max_chars=TTS_MAX_SEGMENT_CHARS)
+            for j, piece in enumerate(pieces):
+                # only the last piece keeps the segment's trailing gap
+                split.append((piece, seg_lang, seg_gap if j == len(pieces) - 1 else 0.0))
+        segments = split
+
         # Coverage assertion (Bug 1): the ordered concatenation of all segment
-        # texts MUST reconstruct the input text character-for-character
-        # (ignoring only whitespace). If any characters are missing, fail
-        # loudly rather than silently drop words from the audio.
-        planned_chars = _norm_ws("".join(seg for seg, _l, _g in segments))
-        expected_chars = _norm_ws(text)
+        # texts MUST reconstruct every SPEAKABLE character (letters/digits, in
+        # any script) of the input. Punctuation/whitespace are ignored (they are
+        # not spoken and punctuation-only fragments are intentionally dropped
+        # above). If any speakable character is missing, fail loudly rather than
+        # silently drop words from the audio.
+        speakable = lambda s: "".join(c for c in s if c.isalnum())
+        planned_chars = speakable("".join(seg for seg, _l, _g in segments))
+        expected_chars = speakable(text)
         if planned_chars != expected_chars:
             missing = "".join(c for c in expected_chars if c not in planned_chars)
             log.error(
@@ -542,16 +621,22 @@ class IndicParlerEngine:
             desc = base_description
             if is_short:
                 desc = self.short_segment_description(base_description)
-            audio = self._edge_fade(self._generate_array(segment, desc), sampling_rate)
+            # Issue 1: scale the decode budget to this segment's length, then
+            # trim any trailing low-energy babble the model appends at the end.
+            budget = _token_budget(segment)
+            raw = self._generate_array(segment, desc, max_new_tokens=budget)
+            trimmed = self._trim_trailing(raw, sampling_rate)
+            audio = self._edge_fade(trimmed, sampling_rate)
             seg_audio.append(audio)
             seg_gap.append(gap if i != len(segments) - 1 else 0.0)
-            # Per-segment debug log: detected language, the voice-language it
-            # was routed to, and the actual resolved speaker name (Task 1).
+            # Per-segment debug log: detected language, routed voice-language,
+            # resolved speaker name (Task 1), and the token budget + trim (Issue 1).
             log.info(
                 "segment %d/%d: text_lang=%s -> voice_lang=%s speaker=%s "
-                "(%d chars, gap %.2fs): %s",
+                "(%d chars, budget=%d tok, %.2fs->%.2fs after trim, gap %.2fs): %s",
                 i + 1, len(segments), lang, speaker_lang, voice_name,
-                len(segment), gap, segment[:90],
+                len(segment), budget, len(raw) / sampling_rate,
+                len(trimmed) / sampling_rate, gap, segment[:90],
             )
 
         full_audio = self._join_segments(seg_audio, seg_gap, sampling_rate, crossfade_ms)

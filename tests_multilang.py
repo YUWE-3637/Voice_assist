@@ -20,6 +20,7 @@ import sys
 from lang_router import detect_requested_languages, build_routing_hint
 from code_switch_tts_v3 import (
     plan_segment_voices, load_speakers_registry, merge_tiny_segments, _norm_ws,
+    _token_budget, _is_meaningful_segment, TTS_TOKENS_CAP, TTS_TOKENS_FLOOR,
 )
 import tts_normalize_v3 as tts_normalize
 from segmenter_v3 import segment_by_language
@@ -211,11 +212,36 @@ def test_bug1_coverage() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Issue 1 — end-of-audio runaway guards (token budget + empty-segment filter)
+# ---------------------------------------------------------------------------
+def test_issue1_runaway_guards() -> None:
+    print("Issue 1 — token budget scaling + empty-segment guard")
+
+    # Budget scales with length, but is clamped to [FLOOR, CAP] — never the
+    # model's huge default (which is what lets it babble to ~30s).
+    check("tiny segment gets the floor budget", _token_budget("ஆகும்"), TTS_TOKENS_FLOOR)
+    check("very long segment is capped", _token_budget("x" * 500), TTS_TOKENS_CAP)
+    check(
+        "budget is monotonic in length",
+        _token_budget("x" * 20) < _token_budget("x" * 120) <= TTS_TOKENS_CAP,
+        True,
+    )
+
+    # Empty / whitespace / punctuation-only fragments are not meaningful (they
+    # must be dropped before TTS so the model never gets junk as a last input).
+    for junk in (".", "…", "   ", "!!", "-", "  . "):
+        check(f"junk {junk!r} is dropped", _is_meaningful_segment(junk), False)
+    for real in ("ஆகும்", "GST", "123", "hello"):
+        check(f"real content {real!r} kept", _is_meaningful_segment(real), True)
+
+
 def main() -> int:
     test_task1_language_detection()
     test_task2_voice_continuity()
     test_task3_speaker_index()
     test_bug1_coverage()
+    test_issue1_runaway_guards()
     print()
     if _failures:
         print(f"FAILED: {_failures} check(s) failed.")
