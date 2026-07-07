@@ -3,6 +3,48 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-06 (part 3)
+
+### Fix (Issue 1): TTS hallucinated gibberish at the end of long audio
+- **Files:** `code_switch_tts_v3.py`, `tests_multilang.py`
+- **What:** Four guards against autoregressive runaway in
+  `IndicParlerEngine.synthesize()`/`_generate_array()`:
+  (1) **Scaled `max_new_tokens`** — `_token_budget()` sizes the decode to each
+  segment's length (`clamp(chars*12 + 80, 150, 1500)`) and passes it to
+  `model.generate()`, instead of letting it run to Parler's default
+  `max_length=2610` (~30s) where, past EOS, it fills the budget with babble.
+  (2) **Empty/junk guard** — `_is_meaningful_segment()` drops
+  whitespace/punctuation-only fragments so the model never gets a stray "."/"…"
+  as an input. (3) **Sentence-sized chunking** — segments are re-split to
+  `TTS_MAX_SEGMENT_CHARS` (180) so no single decode runs long enough to degrade.
+  (4) **Trailing-audio trim** — `_trim_trailing()` cuts trailing low-RMS tail
+  after the last speech (keeping a 120ms margin), removing end-of-clip
+  silence/babble. Per-segment debug logging now includes the token budget and
+  pre/post-trim duration. The coverage assertion now compares SPEAKABLE
+  characters (alnum, any script) so dropping non-spoken punctuation is safe.
+- **Why:** The tail of long Tamil responses degraded into repeated/foreign
+  babble (e.g. "explain company registration in Tamil"). Root cause:
+  `model.generate()` was called with no `max_new_tokens`, so it ran to the 30s
+  default and hallucinated past EOS. Verified with real audio on short/medium/
+  long answers: durations are now proportional to text length (32 chars →
+  2.46s, never the old 30s ceiling), the long answer chunks into 5 sentence
+  pieces, budgets scale 464→1500 (capped, never 2610), and the trailing trim
+  shaves 40–480ms of tail off segments without cutting speech.
+
+### Tuning (Issue 2): prefer English loanwords for business terms in modern Tamil
+- **Files:** `system_prompts.py`
+- **What:** The modern-register prompt now lists an explicit loanword mapping
+  (partner → பார்ட்னர், director → டைரக்டர், shareholder → ஷேர்ஹோல்டர்,
+  document → டாக்குமெண்ட், registration → ரெஜிஸ்ட்ரேஷன், plus company/business/
+  step/plan/account/form) and its few-shot "good" example was rewritten to use
+  those loanwords, with the "bad" example showing the formal equivalents to
+  avoid (பங்குதாரர்கள் etc.).
+- **Why:** The register was otherwise good but still emitted formal Tamil where
+  a real speaker uses the English loanword — e.g. "பங்குதாரர்கள்" instead of
+  "பார்ட்னர்". Verified live: for a partner/shareholder/director question the
+  reply now uses பார்ட்னர்ஸ் / ஷேர்ஹோல்டர்ஸ் / டைரக்டர்ஸ் and the formal
+  பங்குதாரர்/இயக்குநர் no longer appear.
+
 ## 2026-07-06 (part 2)
 
 ### Fix (Bug 1): Tamil words dropped from audio in code-switch synthesis
