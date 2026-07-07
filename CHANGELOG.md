@@ -3,6 +3,74 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-07
+
+### Fix: language-keyed TTS normalization + per-language acronym pronunciation lexicon; fixes gibberish audio and acronym mispronunciation across Indian languages
+- **Files (new):** `pronunciation_lexicon.json`, `transliteration_map.json`,
+  `verify_tts_normalization.py`
+- **Files (edited):** `tts_normalize_v3.py`, `code_switch_tts_v3.py`,
+  `tts_adapter.py`, `tts_normalize_v3.py`, `tests_multilang.py`
+- **What:** Normalization is now fully parameterized by the target language and
+  applied **per segment at synthesis time, keyed on the resolved voice
+  language** (the true per-segment target from segmentation + `lang_router`
+  routing), instead of once on the whole text in one language.
+  - **Acronym pronunciation lexicon** (`pronunciation_lexicon.json`): language-
+    keyed `{lang: {TERM: {say: word|letters, text: <native>}}}`. Each term is
+    rendered in the segment language's own script — say-as-word with corrected
+    vowels (`PAN → பான்`, Hindi `पैन`) or say-as-letters pre-spelled
+    (`DSC → டி எஸ் சி`, `GST → ஜி எஸ் டி`). Applied BEFORE auto-transliteration
+    so curated terms bypass the rough path (longest key first, so GSTIN beats
+    GST). Tamil fully seeded (~40 terms); `hi` seeded; `te/ml/kn/en` scaffolded
+    with TODO.
+  - **Latin→native transliteration** (`transliteration_map.json` +
+    `transliterate_latin`): any stray Latin token bound for an Indic voice is
+    rendered into that script — curated loanword (`registration → ரெஜிஸ்ட்ரேஷன்`)
+    → native letter spell-out for unknown all-caps (`XYZ → எக்ஸ் வை செட்`) →
+    proper abugida C+V assembly for unknown words (`portal → பொர்டல்`) → letter
+    spell-out fallback. Nothing bare-Latin ever reaches an Indic voice.
+  - **Per-language numbers/currency** (`normalize_currency_pre`, `CURRENCY_WORDS`,
+    native digit fallback): a rupee amount is expanded in the sentence's own
+    language (`Rs. 2500 → இரண்டாயிரத்து ஐநூறு ரூபாய்`), the `Rs`/`₹` marker no
+    longer carving the amount into an English segment; `indic_numtowords` still
+    handles grouping, with a native digit-by-digit fallback for any language it
+    lacks.
+  - **Unsupported-char stripping** (`strip_unsupported`): markdown, emoji and
+    stray symbols removed (Req 4).
+  - **Post-normalization validation** (`validate_normalized`): asserts the
+    TTS-bound text is only the active language's script + allowed punctuation
+    and logs any residual Latin/digit/symbol tokens per segment (Req 6); soft
+    (logs, doesn't crash a segment).
+  - **Voice re-detection**: each planned segment's language is re-detected from
+    its actual text before voice planning, so a mixed run (e.g. a tiny Tamil
+    word folded into an English segment → `உங்க GST registration`) is voiced in
+    its Indic language with the embedded Latin transliterated, instead of an
+    Indic word being handed to the English voice (a gibberish trigger).
+  - Acronym spelling was **moved out of the pre-synthesis path** (`tts_adapter`
+    now passes `expand_acronyms_flag=False`; `preprocess` no longer English-
+    spells by default; the CLI skips it for the indic_parler engine) because the
+    correct spelling depends on the voice, only known at synthesis. The English
+    voice still gets English letter-name spelling.
+  - Req 5 (empty/tiny-segment guard, trailing-babble trim, `max_new_tokens`
+    scaling, sentence-chunking) was already implemented in the prior round and
+    is retained; the token budget now scales to the *spoken* (post-normalization)
+    text.
+- **Why:** Acronyms mispronounced (`PAN` read as "paan", `DSC` not spelled) and
+  stray English tokens came out as gibberish because normalization produced
+  English letter-names (`PAN → "pee ay en"`) on the whole text before
+  segmentation, so when a short fragment was folded into an Indic voice, that
+  voice was handed Latin/English text. Keying every normalization step to the
+  per-segment voice language fixes both, per-language, for every supported Indic
+  language rather than Tamil-only.
+- **Verification:** `verify_tts_normalization.py` ran the required 5 Tamil cases
+  (inline English, rupee amount, year, GSTIN/PAN/DSC, long answer) + 1 Hindi
+  cross-language acronym case through the real Indic Parler-TTS. Per-segment logs
+  confirmed native rendering on the correct voice (`GST → ஜி எஸ் டி`,
+  `PAN → பான்`, `DSC → டி எஸ் சி`, Tamil voice Kavitha; Hindi `GST → जी एस टी`,
+  `PAN → पैन`, Divya). Residual-token log: 0 residuals across all cases
+  (including an unseeded-acronym edge case). Audio durations scaled with text
+  length (49 chars → 4.1s … 265 chars → 23.3s), no ~30s runaway. Model-free
+  suite `tests_multilang.py` extended to 58 checks, all passing.
+
 ## 2026-07-06 (part 3)
 
 ### Fix (Issue 1): TTS hallucinated gibberish at the end of long audio
