@@ -570,6 +570,19 @@ class IndicParlerEngine:
                 split.append((piece, seg_lang, seg_gap if j == len(pieces) - 1 else 0.0))
         segments = split
 
+        # Re-detect each planned segment's language from its ACTUAL text. After
+        # merging/splitting, a segment can hold mixed scripts (e.g. a tiny Tamil
+        # word folded into an English-tagged run -> "உங்க GST registration").
+        # detect_lang lets any native script win (confidence 1.0), so such a
+        # segment is correctly voiced in its Indic language and its embedded
+        # Latin is transliterated by normalize_for_voice — instead of an Indic
+        # word being handed to the English voice (a gibberish trigger). Pure-
+        # Latin segments stay "en".
+        segments = [
+            (seg_text, tts_normalize.detect_lang(seg_text, default=seg_lang), gap)
+            for seg_text, seg_lang, gap in segments
+        ]
+
         # Coverage assertion (Bug 1): the ordered concatenation of all segment
         # texts MUST reconstruct every SPEAKABLE character (letters/digits, in
         # any script) of the input. Punctuation/whitespace are ignored (they are
@@ -621,22 +634,37 @@ class IndicParlerEngine:
             desc = base_description
             if is_short:
                 desc = self.short_segment_description(base_description)
-            # Issue 1: scale the decode budget to this segment's length, then
+            # Language-keyed normalization safety net, keyed on the VOICE
+            # language this segment will actually be spoken in: curated acronym
+            # pronunciation (native script) + Latin->native transliteration for
+            # an Indic voice, or English letter-name spelling for the English
+            # voice. This is what stops "PAN" -> "paan" and stray English tokens
+            # coming out as gibberish when voiced by an Indic speaker.
+            spoken = tts_normalize.normalize_for_voice(segment, speaker_lang)
+            if not _is_meaningful_segment(spoken):
+                # Normalization emptied the segment (was pure symbols) — skip so
+                # the model is never handed junk as its last input (Issue 1).
+                log.info("segment %d/%d skipped (no speakable content after "
+                         "normalization): %r", i + 1, len(segments), segment[:60])
+                continue
+            # Issue 1: scale the decode budget to the SPOKEN text's length, then
             # trim any trailing low-energy babble the model appends at the end.
-            budget = _token_budget(segment)
-            raw = self._generate_array(segment, desc, max_new_tokens=budget)
+            budget = _token_budget(spoken)
+            raw = self._generate_array(spoken, desc, max_new_tokens=budget)
             trimmed = self._trim_trailing(raw, sampling_rate)
             audio = self._edge_fade(trimmed, sampling_rate)
             seg_audio.append(audio)
             seg_gap.append(gap if i != len(segments) - 1 else 0.0)
             # Per-segment debug log: detected language, routed voice-language,
-            # resolved speaker name (Task 1), and the token budget + trim (Issue 1).
+            # resolved speaker name (Task 1), token budget + trim (Issue 1), and
+            # the raw->spoken normalization so residual-token issues are visible.
             log.info(
                 "segment %d/%d: text_lang=%s -> voice_lang=%s speaker=%s "
-                "(%d chars, budget=%d tok, %.2fs->%.2fs after trim, gap %.2fs): %s",
+                "(%d chars, budget=%d tok, %.2fs->%.2fs after trim, gap %.2fs): "
+                "%r -> %r",
                 i + 1, len(segments), lang, speaker_lang, voice_name,
-                len(segment), budget, len(raw) / sampling_rate,
-                len(trimmed) / sampling_rate, gap, segment[:90],
+                len(spoken), budget, len(raw) / sampling_rate,
+                len(trimmed) / sampling_rate, gap, segment[:70], spoken[:70],
             )
 
         full_audio = self._join_segments(seg_audio, seg_gap, sampling_rate, crossfade_ms)
@@ -790,9 +818,13 @@ def main():
     args = parser.parse_args()
 
     default_lang = "en" if args.normalization_lang == "auto" else args.normalization_lang
+    # For the indic_parler engine, acronym/loanword spelling is done per segment
+    # at synthesis time (keyed on each segment's voice language), so we do NOT
+    # pre-expand here. custom_stack has no such stage, so honor the CLI flag.
+    pre_expand = args.expand_acronyms and args.engine != "indic_parler"
     text = tts_normalize.preprocess(
         args.text,
-        expand_acronyms_flag=args.expand_acronyms,
+        expand_acronyms_flag=pre_expand,
         normalize_numbers=args.normalize_numbers,
         letter_sep=args.letter_sep,
         default_lang=default_lang,

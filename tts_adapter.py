@@ -54,9 +54,13 @@ class CodeSwitchTTS:
             dur = info.frames / info.samplerate if info.samplerate else 0.0
             return Path(cached), 0.0, dur
 
+        # expand_acronyms_flag=False: acronym/loanword spelling now happens
+        # per segment inside the engine, keyed on each segment's VOICE language
+        # (English letters for the English voice, native script for an Indic
+        # voice). Pre-spelling here would force the English form on every voice.
         normalized = tts_normalize.preprocess(
             text,
-            expand_acronyms_flag=True,
+            expand_acronyms_flag=False,
             normalize_numbers=True,
             default_lang="en",
             segment_before_numbers=True,
