@@ -236,12 +236,74 @@ def test_issue1_runaway_guards() -> None:
         check(f"real content {real!r} kept", _is_meaningful_segment(real), True)
 
 
+# ---------------------------------------------------------------------------
+# Language-keyed normalization — acronym lexicon, transliteration, currency,
+# residual validation (all keyed on the target/voice language)
+# ---------------------------------------------------------------------------
+def test_language_keyed_normalization() -> None:
+    print("Language-keyed normalization — lexicon / translit / currency / validation")
+
+    nfv = tts_normalize.normalize_for_voice
+
+    # Acronyms resolve to native script per language (say=word vs say=letters).
+    check("Tamil PAN -> word form", nfv("PAN", "ta"), "பான்")
+    check("Tamil DSC -> letters form", nfv("DSC", "ta"), "டி எஸ் சி")
+    check("Tamil GST -> letters form", nfv("GST", "ta"), "ஜி எஸ் டி")
+    check("Hindi PAN -> native word (cross-language)", nfv("PAN", "hi"), "पैन")
+    check("Hindi GST -> native letters (cross-language)", nfv("GST", "hi"), "जी एस टी")
+    # English voice keeps English letter-name spelling.
+    check("English PAN keeps letter names", nfv("PAN", "en"), "pee ay en")
+
+    # Lexicon runs before auto-translit: GSTIN must beat GST (longest key first).
+    check(
+        "GSTIN wins over GST",
+        tts_normalize.apply_pronunciation_lexicon("GSTIN", "ta"),
+        "ஜி எஸ் டி ஐ என்",
+    )
+
+    # Curated loanwords -> native; unknown all-caps -> native letter spell-out;
+    # unknown word -> abugida transliteration (never left as bare Latin).
+    check("curated loanword company -> native", nfv("company", "ta"), "கம்பெனி")
+    check("curated loanword registration -> native", nfv("registration", "ta"), "ரெஜிஸ்ட்ரேஷன்")
+    check("unknown all-caps -> native letters", nfv("XYZ", "ta"), "எக்ஸ் வை செட்")
+    check(
+        "no bare Latin left for an Indic voice",
+        any("a" <= c <= "z" or "A" <= c <= "Z" for c in nfv("hello world", "ta")),
+        False,
+    )
+
+    # strip_unsupported removes markdown/emoji but keeps letters + speech punct.
+    check("markdown stripped", tts_normalize.strip_unsupported("**GST** _ok_"), "GST ok")
+    check("emoji stripped", tts_normalize.strip_unsupported("நன்றி 😊"), "நன்றி")
+
+    # Residual validation flags leftover Latin/digits for an Indic segment.
+    check(
+        "residual Latin/digits detected",
+        tts_normalize.validate_normalized("இது test123", "ta"),
+        ["test", "123"],
+    )
+    check("clean native text has no residuals", tts_normalize.validate_normalized("இது நன்று", "ta"), [])
+
+    # Currency expands in the sentence's own language (Rs doesn't force English).
+    check(
+        "Tamil rupee amount stays Tamil",
+        "ரூபாய்" in tts_normalize.preprocess("இந்த சர்வீஸ் Rs. 2500 ஆகும்.", default_lang="en"),
+        True,
+    )
+    check(
+        "English rupee amount stays English",
+        "rupees" in tts_normalize.preprocess("The fee is Rs. 2500 only.", default_lang="en"),
+        True,
+    )
+
+
 def main() -> int:
     test_task1_language_detection()
     test_task2_voice_continuity()
     test_task3_speaker_index()
     test_bug1_coverage()
     test_issue1_runaway_guards()
+    test_language_keyed_normalization()
     print()
     if _failures:
         print(f"FAILED: {_failures} check(s) failed.")
