@@ -3,6 +3,46 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-08
+
+### Fix + expand: TDS/SMS pronunciation, and acronym/loanword support for every TTS language
+- **Files:** `pronunciation_lexicon.json`, `transliteration_map.json` (regenerated),
+  `tts_normalize_v3.py`, `tests_multilang.py`, `gen_pronunciation_data.py` (new)
+- **What:**
+  - **TDS/SMS (Tamil) fixed:** `SMS` was `எஸ் எம் எஸ` (final letter missing its
+    pulli) → `எஸ் எம் எஸ்`. `TDS` was `டி டி எஸ்` where the two identical `டி`
+    (Tamil can't distinguish English T and D) fused into one → now comma-
+    separated `டி, டி, எஸ்` to force distinct enunciation (same anti-fusion
+    rationale as `_spell_id`). In every other script T/D *are* distinct, so
+    `TDS` there is correctly `टी डी एस` / `టి డి ఎస్` / etc.
+  - **All 16 Indic TTS languages now covered** in both data files (was ta + a
+    little hi/te/ml/kn): `as bn brx doi gu hi kn ml mni mr ne or pa sa ta te`.
+    Each language has a full A-Z letter-name table, 0-9 digit fallback, the full
+    acronym set (40), and the loanword set (54). Letter-type acronyms are derived
+    from each script's letter names; word-type acronyms (PAN, TAN, DIN, NEFT,
+    UDIN, AADHAAR) have explicit per-script forms (Hindi `पैन`, Tamil `பான்`,
+    Telugu `పాన్`, …); loanwords are transliterated from a shared phonetic form.
+  - **Script-agnostic abugida transliteration:** `_translit_word_native` no
+    longer hard-codes the Tamil virama (`rstrip("்")`); it strips the active
+    script's virama (from the rules, or a set of all Indic viramas), so the
+    auto-transliteration fallback works for every script, not just Tamil.
+    `INDIC_TTS_LANGS` extended to all 16.
+  - **`gen_pronunciation_data.py`** regenerates both JSON files from canonical
+    per-script tables (letters, abugida rules, digits) + one phonetic spelling
+    per loanword/acronym. Idempotent; preserves the human-audited Tamil forms.
+- **Why:** Acronyms/loanwords were only pronounced correctly in Tamil; every
+  other supported language fell back to letter-by-letter Latin spelling or rough
+  auto-transliteration (and for non-Tamil scripts the abugida path was broken by
+  the hard-coded Tamil virama). Now every acronym and loanword renders in native
+  script, on the correct voice, in all 16 languages.
+- **Verification:** `tests_multilang.py` extended to 123 checks (all pass),
+  including per-language coverage, the TDS/SMS fixes, T/D distinction, per-script
+  word-acronyms, and a "no bare Latin for any Indic voice" guarantee across 10
+  languages. Tamil regression-checked (all audited forms unchanged). NOTE: Tamil
+  is human-audited; the other languages are algorithmically generated and merit a
+  native-ear pass — every `text` value is editable by hand (or re-derive via the
+  generator), no code changes needed.
+
 ## 2026-07-07
 
 ### Fix: language-keyed TTS normalization + per-language acronym pronunciation lexicon; fixes gibberish audio and acronym mispronunciation across Indian languages
