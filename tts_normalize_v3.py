@@ -181,7 +181,26 @@ def expand_acronyms(text: str, sep: str = LETTER_SEP) -> str:
 
 # Languages we render into native script. Anything else (incl. "en") keeps the
 # Latin/English path (English letter-name acronym spelling, no transliteration).
-INDIC_TTS_LANGS = {"ta", "hi", "te", "ml", "kn", "bn", "gu", "mr", "pa", "or", "as"}
+# Covers every language Indic Parler-TTS has a voice for (see speakers.json).
+INDIC_TTS_LANGS = {
+    "ta", "hi", "te", "ml", "kn", "bn", "gu", "mr", "pa", "or", "as",
+    "sa", "ne", "brx", "doi", "mni",
+}
+
+# Virama / halant / pulli code points across the Indic scripts we render into.
+# Used to strip a pure consonant's virama before attaching a vowel sign, so the
+# abugida transliterator works for every script, not just Tamil (U+0BCD).
+_INDIC_VIRAMAS = (
+    "्"  # Devanagari
+    "্"  # Bengali-Assamese
+    "੍"  # Gurmukhi
+    "્"  # Gujarati
+    "୍"  # Odia
+    "்"  # Tamil
+    "్"  # Telugu
+    "್"  # Kannada
+    "്"  # Malayalam
+)
 
 # Punctuation that maps to natural speech pauses and is allowed to remain in the
 # TTS-bound text of any language (everything else non-script is a residual).
@@ -283,6 +302,10 @@ def _translit_word_native(word: str, lang: str) -> str:
     ivow = rules.get("independent_vowels", {})
     if not cons or not vsign:
         return ""
+    # Virama (pulli/halant) differs per script; strip whichever this script uses
+    # when attaching a vowel sign. `virama` may be set explicitly in the rules;
+    # otherwise fall back to the set of Indic viramas so any script works.
+    virama = rules.get("virama") or _INDIC_VIRAMAS
 
     w = word.lower()
     # Longest-match key lists (digraphs before singles).
@@ -301,7 +324,7 @@ def _translit_word_native(word: str, lang: str) -> str:
             vk = next((k for k in vow_keys if w.startswith(k, i)), None)
             if vk is not None and vk in vsign:
                 # strip the pure-consonant virama, attach the vowel sign
-                out.append(base.rstrip("்") + vsign[vk])
+                out.append(base.rstrip(virama) + vsign[vk])
                 i += len(vk)
             else:
                 out.append(base)  # bare consonant keeps virama
