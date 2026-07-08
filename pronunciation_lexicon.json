@@ -1,106 +1,2616 @@
 {
   "_README": [
     "Language-keyed acronym/term pronunciation lexicon for TTS normalization.",
-    "Structure:  { <lang>: { <TERM>: { 'say': 'word'|'letters', 'text': '<native-script rendering>' } } }",
-    "  say='letters' : the term is spelled out; 'text' is the letters already rendered as space-separated",
-    "                  native syllables (e.g. Tamil DSC -> 'டி எஸ் சி').",
-    "  say='word'    : the term is pronounced as a single word; 'text' is that word in native script",
-    "                  with corrected vowels (e.g. Tamil PAN -> 'பான்', not letter-by-letter).",
-    "Matching is whole-word and case-insensitive on the TERM key. This lexicon is applied BEFORE",
-    "the automatic Latin->native transliteration, so curated terms bypass the rough auto path.",
-    "Non-coders can edit the 'text' values by ear per language without touching any code.",
-    "Tamil ('ta') is fully seeded. Other languages are scaffolded: 'hi' has the core set (used by the",
-    "cross-language test); 'te'/'ml'/'kn' carry a few anchors + TODO; 'en' keeps English letter-names.",
-    "TODO markers below flag entries that still need a native-speaker pass."
+    "{ <lang>: { <TERM>: { 'say': 'word'|'letters', 'text': '<native rendering>' } } }",
+    "Covers every language Indic Parler-TTS voices (speakers.json). Applied before",
+    "auto Latin->native transliteration. Matching is whole-word, case-insensitive.",
+    "GENERATION/VERIFICATION: Tamil ('ta') is human-audited. Letter-type acronyms in",
+    "all languages are derived from each script's letter names; word-type acronyms",
+    "(PAN/TAN/DIN/NEFT/UDIN/AADHAAR) are transliterated from a shared phonetic form.",
+    "Non-Tamil entries are algorithmically generated and should get a native-ear pass;",
+    "edit any 'text' value by hand to fix pronunciation — no code changes needed."
   ],
-
-  "ta": {
-    "GST":    {"say": "letters", "text": "ஜி எஸ் டி"},
-    "GSTIN":  {"say": "letters", "text": "ஜி எஸ் டி ஐ என்"},
-    "PAN":    {"say": "word",    "text": "பான்"},
-    "TAN":    {"say": "word",    "text": "டான்"},
-    "DIN":    {"say": "word",    "text": "டின்"},
-    "DSC":    {"say": "letters", "text": "டி எஸ் சி"},
-    "TDS":    {"say": "letters", "text": "டி டி எஸ்"},
-    "ITR":    {"say": "letters", "text": "ஐ டி ஆர்"},
-    "LLP":    {"say": "letters", "text": "எல் எல் பி"},
-    "ROC":    {"say": "letters", "text": "ஆர் ஓ சி"},
-    "MCA":    {"say": "letters", "text": "எம் சி ஏ"},
-    "MSME":   {"say": "letters", "text": "எம் எஸ் எம் இ"},
-    "AOA":    {"say": "letters", "text": "ஏ ஓ ஏ"},
-    "MOA":    {"say": "letters", "text": "எம் ஓ ஏ"},
-    "NOC":    {"say": "letters", "text": "என் ஓ சி"},
-    "IEC":    {"say": "letters", "text": "ஐ இ சி"},
-    "ESI":    {"say": "letters", "text": "இ எஸ் ஐ"},
-    "PF":     {"say": "letters", "text": "பி எஃப்"},
-    "HUF":    {"say": "letters", "text": "ஏச் யூ எஃப்"},
-    "FSSAI":  {"say": "letters", "text": "எஃப் எஸ் எஸ் ஏ ஐ"},
-    "UPI":    {"say": "letters", "text": "யூ பி ஐ"},
-    "EMI":    {"say": "word",    "text": "இ எம் ஐ"},
-    "NRI":    {"say": "letters", "text": "என் ஆர் ஐ"},
-    "TCS":    {"say": "letters", "text": "டி சி எஸ்"},
-    "CIN":    {"say": "letters", "text": "சி ஐ என்"},
-    "UDIN":   {"say": "word",    "text": "யூ டின்"},
-    "OTP":    {"say": "letters", "text": "ஓ டி பி"},
-    "KYC":    {"say": "letters", "text": "கே வை சி"},
-    "IFSC":   {"say": "letters", "text": "ஐ எஃப் எஸ் சி"},
-    "NEFT":   {"say": "word",    "text": "நெஃப்ட்"},
-    "RBI":    {"say": "letters", "text": "ஆர் பி ஐ"},
-    "SMS":    {"say": "letters", "text": "எஸ் எம் எஸ"},
-    "IRDAI":  {"say": "letters", "text": "ஐ ஆர் டி ஏ ஐ"},
-    "AADHAAR":{"say": "word",    "text": "ஆதார்"},
-    "AADHAR": {"say": "word",    "text": "ஆதார்"},
-    "OPC":    {"say": "letters", "text": "ஓ பி சி"},
-    "DGFT":   {"say": "letters", "text": "டி ஜி எஃப் டி"},
-    "TM":     {"say": "letters", "text": "டி எம்"},
-    "IP":     {"say": "letters", "text": "ஐ பி"},
-    "NGO":    {"say": "letters", "text": "என் ஜி ஓ"}
-  },
-
   "hi": {
-    "GST":    {"say": "letters", "text": "जी एस टी"},
-    "GSTIN":  {"say": "letters", "text": "जी एस टी आई एन"},
-    "PAN":    {"say": "word",    "text": "पैन"},
-    "TAN":    {"say": "word",    "text": "टैन"},
-    "DIN":    {"say": "word",    "text": "डिन"},
-    "DSC":    {"say": "letters", "text": "डी एस सी"},
-    "TDS":    {"say": "letters", "text": "टी डी एस"},
-    "ITR":    {"say": "letters", "text": "आई टी आर"},
-    "LLP":    {"say": "letters", "text": "एल एल पी"},
-    "ROC":    {"say": "letters", "text": "आर ओ सी"},
-    "MSME":   {"say": "letters", "text": "एम एस एम ई"},
-    "AADHAAR":{"say": "word",    "text": "आधार"},
-    "OTP":    {"say": "letters", "text": "ओ टी पी"},
-    "KYC":    {"say": "letters", "text": "के वाई सी"}
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
   },
-
+  "mr": {
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
+  },
+  "sa": {
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
+  },
+  "ne": {
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
+  },
+  "brx": {
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
+  },
+  "doi": {
+    "GST": {
+      "say": "letters",
+      "text": "जी एस टी"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "जी एस टी आई एन"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "डी एस सी"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "टी डी एस"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "आई टी आर"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "एल एल पी"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "आर ओ सी"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "एम सी ए"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "एम एस एम ई"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ए ओ ए"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "एम ओ ए"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "एन ओ सी"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "आई ई सी"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ई एस आई"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "पी एफ़"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "एच यू एफ़"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "एफ़ एस एस ए आई"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "यू पी आई"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ई एम आई"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "एन आर आई"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "टी सी एस"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "सी आई एन"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ओ टी पी"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "के वाई सी"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "आई एफ़ एस सी"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "आर बी आई"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "एस एम एस"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "आई आर डी ए आई"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ओ पी सी"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "डी जी एफ़ टी"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "टी एम"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "आई पी"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "एन जी ओ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "पैन"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "टैन"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "डिन"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "नेफ़्ट"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "यू डिन"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "आधार"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "आधार"
+    }
+  },
+  "bn": {
+    "GST": {
+      "say": "letters",
+      "text": "জি এস টি"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "জি এস টি আই এন"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ডি এস সি"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "টি ডি এস"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "আই টি আর"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "এল এল পি"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "আর ও সি"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "এম সি এ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "এম এস এম ই"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "এ ও এ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "এম ও এ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "এন ও সি"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "আই ই সি"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ই এস আই"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "পি এফ"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "এইচ ইউ এফ"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "এফ এস এস এ আই"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ইউ পি আই"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ই এম আই"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "এন আর আই"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "টি সি এস"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "সি আই এন"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ও টি পি"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "কে ওয়াই সি"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "আই এফ এস সি"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "আর বি আই"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "এস এম এস"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "আই আর ডি এ আই"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ও পি সি"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ডি জি এফ টি"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "টি এম"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "আই পি"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "এন জি ও"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "প্যান"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ট্যান"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ডিন"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "নেফ্ট"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ইউ ডিন"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "আধার"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "আধার"
+    }
+  },
+  "as": {
+    "GST": {
+      "say": "letters",
+      "text": "জি এস টি"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "জি এস টি আই এন"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ডি এস সি"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "টি ডি এস"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "আই টি আর"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "এল এল পি"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "আর ও সি"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "এম সি এ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "এম এস এম ই"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "এ ও এ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "এম ও এ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "এন ও সি"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "আই ই সি"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ই এস আই"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "পি এফ"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "এইচ ইউ এফ"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "এফ এস এস এ আই"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ইউ পি আই"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ই এম আই"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "এন আর আই"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "টি সি এস"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "সি আই এন"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ও টি পি"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "কে ওয়াই সি"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "আই এফ এস সি"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "আর বি আই"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "এস এম এস"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "আই আর ডি এ আই"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ও পি সি"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ডি জি এফ টি"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "টি এম"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "আই পি"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "এন জি ও"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "প্যান"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ট্যান"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ডিন"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "নেফ্ট"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ইউ ডিন"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "আধার"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "আধার"
+    }
+  },
+  "mni": {
+    "GST": {
+      "say": "letters",
+      "text": "জি এস টি"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "জি এস টি আই এন"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ডি এস সি"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "টি ডি এস"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "আই টি আর"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "এল এল পি"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "আর ও সি"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "এম সি এ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "এম এস এম ই"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "এ ও এ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "এম ও এ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "এন ও সি"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "আই ই সি"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ই এস আই"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "পি এফ"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "এইচ ইউ এফ"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "এফ এস এস এ আই"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ইউ পি আই"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ই এম আই"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "এন আর আই"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "টি সি এস"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "সি আই এন"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ও টি পি"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "কে ওয়াই সি"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "আই এফ এস সি"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "আর বি আই"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "এস এম এস"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "আই আর ডি এ আই"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ও পি সি"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ডি জি এফ টি"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "টি এম"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "আই পি"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "এন জি ও"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "প্যান"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ট্যান"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ডিন"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "নেফ্ট"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ইউ ডিন"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "আধার"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "আধার"
+    }
+  },
+  "gu": {
+    "GST": {
+      "say": "letters",
+      "text": "જી એસ ટી"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "જી એસ ટી આઈ એન"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ડી એસ સી"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "ટી ડી એસ"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "આઈ ટી આર"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "એલ એલ પી"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "આર ઓ સી"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "એમ સી એ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "એમ એસ એમ ઈ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "એ ઓ એ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "એમ ઓ એ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "એન ઓ સી"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "આઈ ઈ સી"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ઈ એસ આઈ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "પી એફ"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "એચ યુ એફ"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "એફ એસ એસ એ આઈ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "યુ પી આઈ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ઈ એમ આઈ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "એન આર આઈ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "ટી સી એસ"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "સી આઈ એન"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ઓ ટી પી"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "કે વાય સી"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "આઈ એફ એસ સી"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "આર બી આઈ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "એસ એમ એસ"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "આઈ આર ડી એ આઈ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ઓ પી સી"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ડી જી એફ ટી"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "ટી એમ"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "આઈ પી"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "એન જી ઓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "પૅન"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ટૅન"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ડિન"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "નેફ્ટ"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "યુ ડિન"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "આધાર"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "આધાર"
+    }
+  },
+  "pa": {
+    "GST": {
+      "say": "letters",
+      "text": "ਜੀ ਐਸ ਟੀ"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "ਜੀ ਐਸ ਟੀ ਆਈ ਐਨ"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ਡੀ ਐਸ ਸੀ"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "ਟੀ ਡੀ ਐਸ"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ਆਈ ਟੀ ਆਰ"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "ਐਲ ਐਲ ਪੀ"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ਆਰ ਓ ਸੀ"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "ਐਮ ਸੀ ਏ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "ਐਮ ਐਸ ਐਮ ਈ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ਏ ਓ ਏ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "ਐਮ ਓ ਏ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "ਐਨ ਓ ਸੀ"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ਆਈ ਈ ਸੀ"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ਈ ਐਸ ਆਈ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "ਪੀ ਐਫ਼"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "ਏਚ ਯੂ ਐਫ਼"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "ਐਫ਼ ਐਸ ਐਸ ਏ ਆਈ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ਯੂ ਪੀ ਆਈ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ਈ ਐਮ ਆਈ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "ਐਨ ਆਰ ਆਈ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "ਟੀ ਸੀ ਐਸ"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "ਸੀ ਆਈ ਐਨ"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ਓ ਟੀ ਪੀ"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "ਕੇ ਵਾਈ ਸੀ"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ਆਈ ਐਫ਼ ਐਸ ਸੀ"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ਆਰ ਬੀ ਆਈ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "ਐਸ ਐਮ ਐਸ"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ਆਈ ਆਰ ਡੀ ਏ ਆਈ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ਓ ਪੀ ਸੀ"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ਡੀ ਜੀ ਐਫ਼ ਟੀ"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "ਟੀ ਐਮ"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ਆਈ ਪੀ"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "ਐਨ ਜੀ ਓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "ਪੈਨ"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ਟੈਨ"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ਡਿਨ"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "ਨੇਫ਼ਟ"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ਯੂ ਡਿਨ"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ਆਧਾਰ"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ਆਧਾਰ"
+    }
+  },
+  "or": {
+    "GST": {
+      "say": "letters",
+      "text": "ଜି ଏସ୍ ଟି"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "ଜି ଏସ୍ ଟି ଆଇ ଏନ୍"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ଡି ଏସ୍ ସି"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "ଟି ଡି ଏସ୍"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ଆଇ ଟି ଆର୍"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "ଏଲ୍ ଏଲ୍ ପି"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ଆର୍ ଓ ସି"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "ଏମ୍ ସି ଏ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "ଏମ୍ ଏସ୍ ଏମ୍ ଇ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ଏ ଓ ଏ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "ଏମ୍ ଓ ଏ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "ଏନ୍ ଓ ସି"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ଆଇ ଇ ସି"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ଇ ଏସ୍ ଆଇ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "ପି ଏଫ୍"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "ଏଚ୍ ୟୁ ଏଫ୍"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "ଏଫ୍ ଏସ୍ ଏସ୍ ଏ ଆଇ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ୟୁ ପି ଆଇ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ଇ ଏମ୍ ଆଇ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "ଏନ୍ ଆର୍ ଆଇ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "ଟି ସି ଏସ୍"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "ସି ଆଇ ଏନ୍"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ଓ ଟି ପି"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "କେ ୱାଇ ସି"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ଆଇ ଏଫ୍ ଏସ୍ ସି"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ଆର୍ ବି ଆଇ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "ଏସ୍ ଏମ୍ ଏସ୍"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ଆଇ ଆର୍ ଡି ଏ ଆଇ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ଓ ପି ସି"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ଡି ଜି ଏଫ୍ ଟି"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "ଟି ଏମ୍"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ଆଇ ପି"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "ଏନ୍ ଜି ଓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "ପାନ"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ଟାନ"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ଡିନ"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "ନେଫ୍ଟ"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ୟୁ ଡିନ"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ଆଧାର"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ଆଧାର"
+    }
+  },
+  "ta": {
+    "GST": {
+      "say": "letters",
+      "text": "ஜி எஸ் டி"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "ஜி எஸ் டி ஐ என்"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "டி எஸ் சி"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "டி, டி, எஸ்"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ஐ டி ஆர்"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "எல் எல் பி"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ஆர் ஓ சி"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "எம் சி ஏ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "எம் எஸ் எம் இ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ஏ ஓ ஏ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "எம் ஓ ஏ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "என் ஓ சி"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ஐ இ சி"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "இ எஸ் ஐ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "பி எஃப்"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "ஏச் யூ எஃப்"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "எஃப் எஸ் எஸ் ஏ ஐ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "யூ பி ஐ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "இ எம் ஐ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "என் ஆர் ஐ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "டி சி எஸ்"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "சி ஐ என்"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ஓ டி பி"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "கே வை சி"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ஐ எஃப் எஸ் சி"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ஆர் பி ஐ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "எஸ் எம் எஸ்"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ஐ ஆர் டி ஏ ஐ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ஓ பி சி"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "டி ஜி எஃப் டி"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "டி எம்"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ஐ பி"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "என் ஜி ஓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "பான்"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "டான்"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "டின்"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "நெஃப்ட்"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "யூ டின்"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ஆதார்"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ஆதார்"
+    }
+  },
   "te": {
-    "GST":    {"say": "letters", "text": "జి ఎస్ టి"},
-    "PAN":    {"say": "word",    "text": "పాన్"},
-    "DSC":    {"say": "letters", "text": "డి ఎస్ సి"},
-    "AADHAAR":{"say": "word",    "text": "ఆధార్"},
-    "_TODO":  "Seed the full acronym set for Telugu by ear (mirror the 'ta' keys)."
+    "GST": {
+      "say": "letters",
+      "text": "జి ఎస్ టి"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "జి ఎస్ టి ఐ ఎన్"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "డి ఎస్ సి"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "టి డి ఎస్"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ఐ టి ఆర్"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "ఎల్ ఎల్ పి"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ఆర్ ఓ సి"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "ఎం సి ఏ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "ఎం ఎస్ ఎం ఇ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ఏ ఓ ఏ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "ఎం ఓ ఏ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "ఎన్ ఓ సి"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ఐ ఇ సి"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ఇ ఎస్ ఐ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "పి ఎఫ్"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "హెచ్ యు ఎఫ్"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "ఎఫ్ ఎస్ ఎస్ ఏ ఐ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "యు పి ఐ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ఇ ఎం ఐ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "ఎన్ ఆర్ ఐ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "టి సి ఎస్"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "సి ఐ ఎన్"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ఓ టి పి"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "కే వై సి"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ఐ ఎఫ్ ఎస్ సి"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ఆర్ బి ఐ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "ఎస్ ఎం ఎస్"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ఐ ఆర్ డి ఏ ఐ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ఓ పి సి"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "డి జి ఎఫ్ టి"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "టి ఎం"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ఐ పి"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "ఎన్ జి ఓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "పాన్"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "టాన్"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "డిన్"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "నెఫ్ట్"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "యు డిన్"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ఆధార్"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ఆధార్"
+    }
   },
-
-  "ml": {
-    "GST":    {"say": "letters", "text": "ജി എസ് ടി"},
-    "PAN":    {"say": "word",    "text": "പാൻ"},
-    "DSC":    {"say": "letters", "text": "ഡി എസ് സി"},
-    "AADHAAR":{"say": "word",    "text": "ആധാർ"},
-    "_TODO":  "Seed the full acronym set for Malayalam by ear (mirror the 'ta' keys)."
-  },
-
   "kn": {
-    "GST":    {"say": "letters", "text": "ಜಿ ಎಸ್ ಟಿ"},
-    "PAN":    {"say": "word",    "text": "ಪಾನ್"},
-    "DSC":    {"say": "letters", "text": "ಡಿ ಎಸ್ ಸಿ"},
-    "AADHAAR":{"say": "word",    "text": "ಆಧಾರ್"},
-    "_TODO":  "Seed the full acronym set for Kannada by ear (mirror the 'ta' keys)."
+    "GST": {
+      "say": "letters",
+      "text": "ಜಿ ಎಸ್ ಟಿ"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "ಜಿ ಎಸ್ ಟಿ ಐ ಎನ್"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ಡಿ ಎಸ್ ಸಿ"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "ಟಿ ಡಿ ಎಸ್"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ಐ ಟಿ ಆರ್"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "ಎಲ್ ಎಲ್ ಪಿ"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ಆರ್ ಓ ಸಿ"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "ಎಂ ಸಿ ಎ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "ಎಂ ಎಸ್ ಎಂ ಇ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ಎ ಓ ಎ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "ಎಂ ಓ ಎ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "ಎನ್ ಓ ಸಿ"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ಐ ಇ ಸಿ"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ಇ ಎಸ್ ಐ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "ಪಿ ಎಫ್"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "ಹೆಚ್ ಯು ಎಫ್"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "ಎಫ್ ಎಸ್ ಎಸ್ ಎ ಐ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "ಯು ಪಿ ಐ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ಇ ಎಂ ಐ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "ಎನ್ ಆರ್ ಐ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "ಟಿ ಸಿ ಎಸ್"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "ಸಿ ಐ ಎನ್"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ಓ ಟಿ ಪಿ"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "ಕೆ ವೈ ಸಿ"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ಐ ಎಫ್ ಎಸ್ ಸಿ"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ಆರ್ ಬಿ ಐ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "ಎಸ್ ಎಂ ಎಸ್"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ಐ ಆರ್ ಡಿ ಎ ಐ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ಓ ಪಿ ಸಿ"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ಡಿ ಜಿ ಎಫ್ ಟಿ"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "ಟಿ ಎಂ"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ಐ ಪಿ"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "ಎನ್ ಜಿ ಓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "ಪಾನ್"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ಟಾನ್"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ಡಿನ್"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "ನೆಫ್ಟ್"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "ಯು ಡಿನ್"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ಆಧಾರ್"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ಆಧಾರ್"
+    }
   },
-
+  "ml": {
+    "GST": {
+      "say": "letters",
+      "text": "ജി എസ് ടി"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "ജി എസ് ടി ഐ എൻ"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "ഡി എസ് സി"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "ടി ഡി എസ്"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "ഐ ടി ആർ"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "എൽ എൽ പി"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "ആർ ഓ സി"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "എം സി ഏ"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "എം എസ് എം ഇ"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ഏ ഓ ഏ"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "എം ഓ ഏ"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "എൻ ഓ സി"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "ഐ ഇ സി"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ഇ എസ് ഐ"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "പി എഫ്"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "എച്ച് യു എഫ്"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "എഫ് എസ് എസ് ഏ ഐ"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "യു പി ഐ"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ഇ എം ഐ"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "എൻ ആർ ഐ"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "ടി സി എസ്"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "സി ഐ എൻ"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "ഓ ടി പി"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "കെ വൈ സി"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "ഐ എഫ് എസ് സി"
+    },
+    "RBI": {
+      "say": "letters",
+      "text": "ആർ ബി ഐ"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "എസ് എം എസ്"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "ഐ ആർ ഡി ഏ ഐ"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "ഓ പി സി"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "ഡി ജി എഫ് ടി"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "ടി എം"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "ഐ പി"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "എൻ ജി ഓ"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "പാൻ"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "ടാൻ"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "ഡിൻ"
+    },
+    "NEFT": {
+      "say": "word",
+      "text": "നെഫ്റ്റ്"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "യു ഡിൻ"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "ആധാർ"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "ആധാർ"
+    }
+  },
   "en": {
     "_NOTE": "English voice keeps English letter-name spelling (handled by expand_acronyms); this block is only for word-pronounced overrides.",
-    "NEFT":   {"say": "word", "text": "neft"},
-    "AADHAAR":{"say": "word", "text": "aadhaar"}
+    "NEFT": {
+      "say": "word",
+      "text": "neft"
+    },
+    "AADHAAR": {
+      "say": "word",
+      "text": "aadhaar"
+    }
   }
 }
