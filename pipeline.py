@@ -25,6 +25,7 @@ except Exception:
 from asr_engine import WhisperASR
 from audio_io import AudioIO
 from code_switch_tts_v3 import load_speakers_registry
+from indic_transliteration import get_transliterator
 from lang_router import build_routing_hint
 from performance_monitor import PerformanceMonitor
 from text_chunker import SentenceChunker
@@ -99,6 +100,12 @@ class VoiceAssistantPipeline:
             output_dir=Path(args.output_dir),
         )
         self.audio = AudioIO(sample_rate=args.sample_rate, playback=not args.no_playback)
+        # IndicXlit normalization layer used at both pipeline bridges (post-ASR
+        # and pre-TTS). Constructed lazily; a load failure degrades to a no-op.
+        self.transliterator = get_transliterator(
+            default_lang=getattr(args, "translit_default_lang", "ta"),
+            enabled=not getattr(args, "no_transliterate", False),
+        )
         self.asr_language = args.asr_language
         self.chunk_chars = args.chunk_chars
         self.live_silence_timeout = args.live_silence_timeout
@@ -121,8 +128,13 @@ class VoiceAssistantPipeline:
                 monitor.add_error("ASR returned an empty transcript; skipping LLM/TTS.")
                 return
 
+            # Routing hint is derived from the ORIGINAL transcript (it looks for
+            # spoken language names like "Tamil"/"Telugu", which transliteration
+            # would obscure), then Bridge A cleans romanized input to native
+            # script before it reaches the LLM.
             routing_hint = build_routing_hint(transcript)
-            llm_chunks, llm_metrics = self.llm.stream_chat(transcript, routing_hint=routing_hint)
+            llm_input = self.transliterator.normalize_for_llm(transcript)
+            llm_chunks, llm_metrics = self.llm.stream_chat(llm_input, routing_hint=routing_hint)
             chunker = SentenceChunker(max_chars=self.chunk_chars)
             tts_index = 0
 
@@ -149,6 +161,9 @@ class VoiceAssistantPipeline:
     def _synthesize_and_play(self, text: str, index: int, monitor: PerformanceMonitor) -> None:
         if not text.strip():
             return
+        # Bridge B: flatten any mixed-script LLM output to one native script so
+        # the TTS front-end never switches scripts mid-utterance (stuttering).
+        text = self.transliterator.normalize_for_tts(text)
         wav_path, synth_sec, audio_duration = self.tts.synthesize(text, index=index)
         monitor.add_tts_chunk(synth_sec, audio_duration)
         self.audio.play_wav(wav_path, on_first_byte=monitor.mark_first_playback)
@@ -226,6 +241,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--segment-gap", type=float, default=0.0, help="TTS language-segment gap in seconds")
     parser.add_argument("--crossfade-ms", type=int, default=80, help="TTS crossfade at zero-gap language boundaries")
     parser.add_argument("--attn-implementation", choices=["eager", "flash_attention_2"], default=None)
+    parser.add_argument("--no-transliterate", action="store_true",
+                        help="Disable the IndicXlit normalization layer at the ASR->LLM and LLM->TTS bridges")
+    parser.add_argument("--translit-default-lang", default="ta",
+                        help="Fallback target language for IndicXlit when the script can't be detected (default: ta)")
     parser.add_argument("--chunk-chars", type=int, default=220, help="Max LLM text chars before forcing a TTS chunk")
     parser.add_argument("--output-dir", default="pipeline_outputs", help="Directory for synthesized WAV chunks")
     parser.add_argument("--no-playback", action="store_true", help="Synthesize WAVs without playing them")

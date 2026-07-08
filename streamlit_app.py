@@ -37,6 +37,7 @@ from text_chunker import SentenceChunker
 from logging_config import get_logger, setup_logging
 from segmenter_v3 import detect_lang
 from code_switch_tts_v3 import load_speakers_registry, FALLBACK_LANG, FALLBACK_GENDER
+from indic_transliteration import get_transliterator
 from lang_router import build_routing_hint
 from system_prompts import build_system_prompt, REGISTER_MODERN, REGISTER_FORMAL
 
@@ -273,8 +274,13 @@ def run_turn(
     # Multi-language routing: if the user asked for different topics in
     # different languages, hint the LLM to answer each in its requested
     # language (see lang_router). None for ordinary single-language turns.
+    # Routing hint uses the ORIGINAL transcript (spoken language names would be
+    # obscured by transliteration); Bridge A then cleans romanized input to
+    # native script before it reaches the LLM.
     routing_hint = build_routing_hint(transcript)
-    chunks_gen, llm_metrics = llm.stream_chat(transcript, routing_hint=routing_hint)
+    transliterator = get_transliterator()
+    llm_input = transliterator.normalize_for_llm(transcript)
+    chunks_gen, llm_metrics = llm.stream_chat(llm_input, routing_hint=routing_hint)
     chunker = SentenceChunker(max_chars=chunk_chars)
     response_text = ""
     wavs: list[Path] = []
@@ -285,6 +291,9 @@ def run_turn(
         nonlocal index, spoken_yet
         if not text.strip():
             return
+        # Bridge B: flatten mixed-script LLM output to one native script so the
+        # TTS front-end never switches scripts mid-utterance (stuttering).
+        text = transliterator.normalize_for_tts(text)
         if not spoken_yet:
             stage(STAGE_SPEAKING)
             spoken_yet = True

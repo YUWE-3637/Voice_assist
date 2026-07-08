@@ -3,6 +3,46 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-08 (part 2)
+
+### Feature: IndicXlit transliteration layer at the ASR→LLM and LLM→TTS bridges
+- **Files (new):** `indic_transliteration.py`
+- **Files (edited):** `pipeline.py`, `streamlit_app.py`, `pyproject.toml`
+- **What:** A new `IndicTransliterator` (wrapping AI4Bharat's IndicXlit
+  `XlitEngine` for `ta/hi/te/kn/ml`) is inserted at both pipeline bridges:
+  - **Bridge A (post-ASR / pre-LLM)** — `normalize_for_llm()` converts colloquial
+    romanized input (Tanglish/Hinglish, e.g. "enna document venum") to clean
+    native script before it reaches the LLM. The multi-language routing hint is
+    still computed from the ORIGINAL transcript first (spoken language names like
+    "Tamil"/"Telugu" would be obscured by transliteration).
+  - **Bridge B (post-LLM / pre-TTS)** — `normalize_for_tts()` flattens
+    mixed-script LLM output (English words inside an Indic sentence) into one
+    uniform native script so the TTS front-end never switches scripts
+    mid-utterance (the cause of audio stuttering).
+  Only Latin-script runs are transliterated; native script, digits and
+  punctuation pass through untouched, and ALL-CAPS acronyms (GST/PAN/DSC…) are
+  preserved so the per-voice pronunciation lexicon in `tts_normalize_v3` still
+  resolves them. The engine is a lazily-built module singleton, and target
+  language is detected via `segmenter_v3.detect_lang_scored` (falling back to a
+  configurable `--translit-default-lang`, default `ta`). New CLI flags:
+  `--no-transliterate`, `--translit-default-lang`. Added
+  `ai4bharat-transliteration` to `pyproject.toml`.
+- **Why:** Romanized user input and code-mixed LLM output both reach the TTS in
+  mixed scripts, which degrades pronunciation and causes stuttering at script
+  boundaries. Transliterating to a single native script at each bridge gives the
+  LLM and TTS clean, uniform text.
+- **KNOWN LIMITATION (not yet functional in this environment):** IndicXlit's
+  `XlitEngine` fails to load under Python 3.12 because its dependency `fairseq`
+  (0.12.2, its last release) is incompatible with Python 3.11+ (`mutable default
+  … is not allowed: use default_factory`). By design the layer **degrades
+  gracefully to a no-op** on load failure — the pipeline runs unchanged and
+  logs a warning — so transliteration currently does nothing here. The wiring is
+  complete and will activate automatically once the engine can load. To enable
+  it: run the pipeline on a Python 3.10 environment (a dedicated venv, since
+  `.venv` here is the shared `/shared/zolvit-env`), or install a Python-3.12-
+  compatible `fairseq` fork, or swap IndicXlit for a 3.12-compatible
+  transliteration backend behind the same `IndicTransliterator` interface.
+
 ## 2026-07-08
 
 ### Fix + expand: TDS/SMS pronunciation, and acronym/loanword support for every TTS language
