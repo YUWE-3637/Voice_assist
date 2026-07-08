@@ -297,6 +297,45 @@ def test_language_keyed_normalization() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Multi-language pronunciation data — every TTS language covered
+# ---------------------------------------------------------------------------
+def test_all_language_pronunciation_data() -> None:
+    print("Multi-language coverage — lexicon + transliteration_map for all TTS langs")
+
+    import json
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    lex = json.load(open(os.path.join(here, "pronunciation_lexicon.json"), encoding="utf-8"))
+    tr = json.load(open(os.path.join(here, "transliteration_map.json"), encoding="utf-8"))
+    nfv = tts_normalize.normalize_for_voice
+
+    # Every Indic TTS language must be present in BOTH data files with letters.
+    for lang in sorted(tts_normalize.INDIC_TTS_LANGS):
+        check(f"{lang}: in lexicon", lang in lex, True)
+        check(f"{lang}: in transliteration_map", lang in tr, True)
+        check(f"{lang}: has A-Z letters", len(tr.get(lang, {}).get("letters", {})) == 26, True)
+
+    # Flagged fixes: Tamil TDS no longer fuses (comma-separated), SMS has virama.
+    check("Tamil TDS comma-separated", nfv("TDS", "ta"), "டி, டி, எஸ்")
+    check("Tamil SMS has final virama", nfv("SMS", "ta"), "எஸ் எம் எஸ்")
+
+    # TDS distinguishes T from D wherever the script allows (all but Tamil).
+    check("Hindi TDS T/D distinct", nfv("TDS", "hi"), "टी डी एस")
+    check("Telugu TDS T/D distinct", nfv("TDS", "te"), "టి డి ఎస్")
+
+    # Word-type acronyms render in each script's conventional form.
+    check("Hindi PAN", nfv("PAN", "hi"), "पैन")
+    check("Telugu PAN", nfv("PAN", "te"), "పాన్")
+    check("Bengali AADHAAR", nfv("AADHAAR", "bn"), "আধার")
+
+    # No bare Latin survives for any Indic voice (acronyms + loanword).
+    for lang in ("hi", "te", "kn", "ml", "bn", "gu", "pa", "or", "mr", "as"):
+        out = nfv("GST registration DSC document", lang)
+        has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in out)
+        check(f"{lang}: no bare Latin", has_latin, False)
+
+
 def main() -> int:
     test_task1_language_detection()
     test_task2_voice_continuity()
@@ -304,6 +343,7 @@ def main() -> int:
     test_bug1_coverage()
     test_issue1_runaway_guards()
     test_language_keyed_normalization()
+    test_all_language_pronunciation_data()
     print()
     if _failures:
         print(f"FAILED: {_failures} check(s) failed.")
