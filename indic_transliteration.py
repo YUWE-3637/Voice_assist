@@ -80,7 +80,18 @@ class IndicTransliterator:
         if self._engine is not None or self._engine_failed:
             return self._engine
         try:
+            import argparse
+            import torch.serialization
             from ai4bharat.transliteration import XlitEngine
+
+            # PyTorch >=2.6 defaults torch.load(...) to weights_only=True, which
+            # refuses to unpickle the non-tensor Python objects fairseq's
+            # checkpoint format embeds (e.g. the training argparse.Namespace).
+            # fairseq-fixed's checkpoint_utils still calls torch.load() with no
+            # weights_only argument, so we narrowly allowlist just the classes
+            # the checkpoint actually needs — not a global weights_only=False,
+            # which would accept arbitrary pickled code from the checkpoint.
+            torch.serialization.add_safe_globals([argparse.Namespace])
 
             log.info(
                 "Loading IndicXlit XlitEngine for %s (beam_width=%d, rescore=%s)...",
