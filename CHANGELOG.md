@@ -3,6 +3,51 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-10 (part 2)
+
+### Fix: speaker voice flips and slow-motion pacing on code-switched sentences
+- **Files:** `live_assistant.py`
+- **What:** Reported after a real mixed Tamil/English test conversation
+  (session-recorded, transcript + audio saved via the feature above):
+  the assistant's voice would unexpectedly switch to a different speaker on
+  English words, and speech sounded muffled/stretched, "as if someone
+  speaking in slow motion." Root-caused from the exact per-segment server
+  logs of that session:
+  - **Voice flip.** `live_assistant.py` streamed replies via `WordChunker`,
+    synthesizing fixed 2-3 word groups as separate, isolated TTS calls.
+    `plan_segment_voices()`'s "unified" mode folds a short fragment in a
+    different language into the surrounding voice, but only within ONE call
+    — a word-group with no neighbours has nothing to borrow from. Reproduced
+    live: "...voter ID, அல்லது" (its own word-group) stayed on the Tamil
+    voice (Jaya), but the very next word-group, "driving licence?" — really
+    just the tail of the same sentence — had no Tamil neighbour in ITS call
+    and flipped to the English voice (Thoma).
+  - **Slow-motion pacing.** Nearly every 2-3 word group falls under
+    `code_switch_tts_v3.py`'s 45-char `_is_short_segment` threshold, which
+    exists to add a "the speaker enunciates this short phrase slowly and
+    clearly, with steady pacing" instruction to genuinely tiny, isolated
+    fragments (a lone acronym). With word-group chunking, that instruction
+    fired on almost every phrase of the whole conversation instead — the
+    deliberate, slowed-down quality reported.
+  - **Fix:** default to `SentenceChunker` (`max_chars` slider, same mechanism
+    `pipeline.py`/`streamlit_app.py` already use) so each full sentence is one
+    TTS call, giving the unified-voice and pacing logic a whole sentence to
+    reason about. Word-group streaming remains available as an explicit
+    low-latency opt-in ("Speech chunking" radio), with its voice/pacing
+    trade-offs spelled out in the UI help text rather than left as a silent
+    default.
+- **Why:** Isolating each tiny chunk in its own TTS call defeats both the
+  code-switch voice-continuity logic and the short-phrase pacing safeguard,
+  which both depend on seeing a segment's real sentence-level context.
+- **Verified** on the exact sentence from the reported session
+  ("...proof எது? passport, voter ID, அல்லது driving licence?"): with
+  `SentenceChunker`, "driving licence?" now correctly stays on the Tamil
+  voice (previously flipped to English). On a second logged sentence, the
+  fraction of segments hitting the slow-pacing safeguard dropped from 5/5
+  (every word-group) to 1/2 (only a genuinely short standalone question),
+  with the bulk of the reply now synthesized at normal pace.
+  `tests_multilang.py`'s 123 checks unaffected.
+
 ## 2026-07-10
 
 ### Feature: settings parity, IndicXlit bridges, and session recording in live_assistant.py
