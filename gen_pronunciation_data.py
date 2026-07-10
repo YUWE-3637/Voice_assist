@@ -198,6 +198,12 @@ LOANWORDS = {  # english -> phonetic
 "contact":"kaantaekt","okay":"okae","sir":"sar","madam":"maedam","trademark":"traedmaark","renewal":"rinyual",
 "penalty":"penaalti","deadline":"dedlaain","rental":"rental","agreement":"agreemant","card":"kaard",
 "bank":"baenk","loan":"lohn","profit":"profit",
+# Gap-driven additions: these showed up in a real logged conversation and had
+# no curated form, so they fell through to the rough auto-transliteration
+# fallback (e.g. "photo" -> auto-rendered instead of a natural loanword).
+"identity":"aidentiti","proof":"pruuf","passport":"paasport","voter":"vohtar",
+"mobile":"mobail","photo":"photoh","driving":"draaiving","licence":"laaisens",
+"signature":"signaechar",
 }
 
 # --------------------------------------------------------------------------

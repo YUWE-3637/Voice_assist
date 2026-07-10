@@ -251,8 +251,13 @@ def test_language_keyed_normalization() -> None:
     check("Tamil GST -> letters form", nfv("GST", "ta"), "ஜி எஸ் டி")
     check("Hindi PAN -> native word (cross-language)", nfv("PAN", "hi"), "पैन")
     check("Hindi GST -> native letters (cross-language)", nfv("GST", "hi"), "जी एस टी")
-    # English voice keeps English letter-name spelling.
-    check("English PAN keeps letter names", nfv("PAN", "en"), "pee ay en")
+    # English voice now also consults the lexicon: PAN/TAN are said as words
+    # (matching every Indic language's convention), genuine initialisms are
+    # still letter-spelled.
+    check("English PAN said as a word", nfv("PAN", "en"), "pan")
+    check("English TAN said as a word", nfv("TAN", "en"), "tan")
+    check("English GST still letter-spelled", nfv("GST", "en"), "jee ess tee")
+    check("English OPC (newly covered) letter-spelled", nfv("OPC", "en"), "oh pee see")
 
     # Lexicon runs before auto-translit: GSTIN must beat GST (longest key first).
     check(
@@ -334,6 +339,37 @@ def test_all_language_pronunciation_data() -> None:
         out = nfv("GST registration DSC document", lang)
         has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in out)
         check(f"{lang}: no bare Latin", has_latin, False)
+
+    # Gap-driven loanwords (identity/proof/passport/voter/mobile/photo/driving/
+    # licence/signature) found in a real logged conversation with no curated
+    # form previously — now render naturally instead of falling through to
+    # rough auto-transliteration.
+    gap_words = {
+        "identity": ("ஐடெண்டிட்டி", "ऐडेन्टिटि"),
+        "proof": ("ப்ரூஃப்", "प्रुउफ़्"),
+        "passport": ("பாஸ்போர்ட்", "पास्पोर्ट्"),
+        "voter": ("வோட்டர்", "वोटर्"),
+        "mobile": ("மொபைல்", "मोबैल्"),
+        "photo": ("போட்டோ", "फोटो"),
+        "driving": ("டிரைவிங்", "ड्राइविङ्"),
+        "licence": ("லைசென்ஸ்", "लाइसेन्स्"),
+        "signature": ("சிக்னேச்சர்", "सिग्नॅचर्"),
+    }
+    for word, (ta_expected, hi_expected) in gap_words.items():
+        check(f"Tamil loanword '{word}'", nfv(word, "ta"), ta_expected)
+        check(f"Hindi loanword '{word}'", nfv(word, "hi"), hi_expected)
+
+    # Real problematic sentence from a logged conversation: previously "photo"
+    # and friends fell through to rough auto-transliteration; now natural.
+    real_sentence = "proof எது? passport, voter ID, அல்லது driving licence?"
+    out = nfv(real_sentence, "ta")
+    has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in out)
+    check("Tamil real conversation sentence: no bare Latin", has_latin, False)
+    check(
+        "Tamil real conversation sentence: natural rendering",
+        out,
+        "ப்ரூஃப் எது? பாஸ்போர்ட், வோட்டர் ஐ டி, அல்லது டிரைவிங் லைசென்ஸ்?",
+    )
 
 
 def main() -> int:
