@@ -436,7 +436,10 @@ def normalize_for_voice(text: str, lang: str) -> str:
       1. strip markdown/emoji/symbols (Req 4),
       2. for an Indic voice: pronunciation lexicon (Req 3) then Latin->native
          transliteration (Req 1), then residual validation/logging (Req 6),
-      3. for the English voice: keep English letter-name acronym spelling.
+      3. for the English voice: pronunciation lexicon first too (e.g. PAN said
+         as the word "pan", not letter-spelled "pee ay en" — matching how
+         every Indic language already treats it), then expand_acronyms() for
+         anything not curated.
     Numbers/currency/dates are already expanded upstream per segment language,
     so they are not repeated here.
     """
@@ -446,6 +449,7 @@ def normalize_for_voice(text: str, lang: str) -> str:
         text = transliterate_latin(text, lang)
         validate_normalized(text, lang)
     else:
+        text = apply_pronunciation_lexicon(text, lang)
         text = expand_acronyms(text)
     return re.sub(r"\s{2,}", " ", text).strip()
 

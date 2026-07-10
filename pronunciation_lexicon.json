@@ -2603,14 +2603,166 @@
     }
   },
   "en": {
-    "_NOTE": "English voice keeps English letter-name spelling (handled by expand_acronyms); this block is only for word-pronounced overrides.",
+    "_NOTE": "English voice. Word-type entries match the say='word' convention already used for these terms in every Indic language (PAN/TAN/DIN/NEFT/UDIN/AADHAAR are said as words, not spelled out, by real speakers). Letter-type entries reuse the phonetic letter-name spellings from ACRONYM_OVERRIDES in tts_normalize_v3.py so the two stay consistent. Anything not listed here still falls back to expand_acronyms().",
+    "GST": {
+      "say": "letters",
+      "text": "jee ess tee"
+    },
+    "GSTIN": {
+      "say": "letters",
+      "text": "jee ess tee eye en"
+    },
+    "PAN": {
+      "say": "word",
+      "text": "pan"
+    },
+    "TAN": {
+      "say": "word",
+      "text": "tan"
+    },
+    "DIN": {
+      "say": "word",
+      "text": "din"
+    },
+    "DSC": {
+      "say": "letters",
+      "text": "dee ess see"
+    },
+    "TDS": {
+      "say": "letters",
+      "text": "tee dee ess"
+    },
+    "ITR": {
+      "say": "letters",
+      "text": "eye tee aar"
+    },
+    "LLP": {
+      "say": "letters",
+      "text": "el el pee"
+    },
+    "ROC": {
+      "say": "letters",
+      "text": "aar oh see"
+    },
+    "MCA": {
+      "say": "letters",
+      "text": "em see ay"
+    },
+    "MSME": {
+      "say": "letters",
+      "text": "em ess em ee"
+    },
+    "AOA": {
+      "say": "letters",
+      "text": "ay oh ay"
+    },
+    "MOA": {
+      "say": "letters",
+      "text": "em oh ay"
+    },
+    "NOC": {
+      "say": "letters",
+      "text": "en oh see"
+    },
+    "IEC": {
+      "say": "letters",
+      "text": "eye ee see"
+    },
+    "ESI": {
+      "say": "letters",
+      "text": "ee ess eye"
+    },
+    "PF": {
+      "say": "letters",
+      "text": "pee eff"
+    },
+    "HUF": {
+      "say": "letters",
+      "text": "aitch you eff"
+    },
+    "FSSAI": {
+      "say": "letters",
+      "text": "eff ess ess ay eye"
+    },
+    "UPI": {
+      "say": "letters",
+      "text": "you pee eye"
+    },
+    "EMI": {
+      "say": "letters",
+      "text": "ee em eye"
+    },
+    "NRI": {
+      "say": "letters",
+      "text": "en aar eye"
+    },
+    "TCS": {
+      "say": "letters",
+      "text": "tee see ess"
+    },
+    "CIN": {
+      "say": "letters",
+      "text": "see eye en"
+    },
+    "UDIN": {
+      "say": "word",
+      "text": "you din"
+    },
+    "OTP": {
+      "say": "letters",
+      "text": "oh tee pee"
+    },
+    "KYC": {
+      "say": "letters",
+      "text": "kay why see"
+    },
+    "IFSC": {
+      "say": "letters",
+      "text": "eye eff ess see"
+    },
     "NEFT": {
       "say": "word",
       "text": "neft"
     },
+    "RBI": {
+      "say": "letters",
+      "text": "aar bee eye"
+    },
+    "SMS": {
+      "say": "letters",
+      "text": "ess em ess"
+    },
+    "IRDAI": {
+      "say": "letters",
+      "text": "eye aar dee ay eye"
+    },
     "AADHAAR": {
       "say": "word",
       "text": "aadhaar"
+    },
+    "AADHAR": {
+      "say": "word",
+      "text": "aadhaar"
+    },
+    "OPC": {
+      "say": "letters",
+      "text": "oh pee see"
+    },
+    "DGFT": {
+      "say": "letters",
+      "text": "dee jee eff tee"
+    },
+    "TM": {
+      "say": "letters",
+      "text": "tee em"
+    },
+    "IP": {
+      "say": "letters",
+      "text": "eye pee"
+    },
+    "NGO": {
+      "say": "letters",
+      "text": "en jee oh"
     }
   }
 }
