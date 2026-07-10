@@ -3,6 +3,100 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-10
+
+### Feature: settings parity, IndicXlit bridges, and session recording in live_assistant.py
+- **Files:** `live_assistant.py`, `system_prompts.py`
+- **What:** `live_assistant.py` (the hands-free browser demo — continuous mic
+  via `streamlit-webrtc`, energy-based VAD, no per-turn buttons) predated the
+  register/backend/speaker/IndicXlit work already present in `pipeline.py` and
+  `streamlit_app.py`, and had no way to change language or most other settings.
+  Brought to parity:
+  - **Reply register** (Modern/Formal) and **reply language** (auto-mirror the
+    caller each turn — the previous, only, hardcoded behavior — or force one
+    language regardless of the caller) settings in the sidebar.
+  - **LLM backend choice** (OpenAI/Groq), matching the other entrypoints.
+  - **Speaker selection** (gender-based or a specific named voice) and
+    **code-switch voice mode** (unified/per-language), wired exactly as
+    `streamlit_app.py` does it.
+  - **IndicXlit transliteration bridges**: Bridge A cleans romanized/mixed-
+    script speech into native script before the LLM sees it (this also makes
+    the language-mirroring rule unambiguous — a romanized Tamil sentence reads
+    as "English" to a naive script check); Bridge B flattens English words the
+    LLM drops into an Indian-language reply into one consistent script before
+    TTS. Toggleable; on by default now that IndicXlit is actually functional
+    (see 2026-07-09 above).
+  - **Session recording**: every clip played in a session (greeting, each user
+    utterance, each assistant reply chunk) is tracked in order and, on STOP (or
+    a new "💾 Save session" sidebar button), merged into one
+    `conversation_audio.wav` plus a matching `transcript.txt`, both under
+    `pipeline_outputs/sessions/<timestamp>/`.
+  - `system_prompts.py`: extracted `language_register_instructions(register)`
+    out of `build_system_prompt()` (pure refactor, output unchanged) so
+    `live_assistant.py`'s document-collection persona can reuse the same
+    audited modern/formal loanword guidance instead of a second, drifting copy.
+  - An advanced "system prompt override" text area remains as a full manual
+    escape hatch, same pattern as `streamlit_app.py`.
+- **Why:** The settings gap made this entrypoint noticeably behind the others
+  (no way to pick a language, backend, or voice) and its own hardcoded
+  document-collection prompt had no register or forced-language option. There
+  was also no way to get a shareable recording of a full conversation — only
+  ephemeral per-chunk audio in the browser.
+- **Verified:** end-to-end conversation ran clean over the actual deployment
+  path (browser mic on a remote client → ngrok → this server, STUN only, no
+  TURN needed) before this change — multi-turn document-collection
+  conversation with no dropped audio or WebRTC errors. This change itself was
+  verified by a clean full-script import (every sidebar branch, LLM backend
+  dispatch, and transliterator wiring exercised with default values, no
+  exceptions) and `tests_multilang.py`'s 123 checks still passing.
+
+## 2026-07-09
+
+### Fix: IndicXlit transliteration now actually loads and runs (was silently a no-op)
+- **Files:** `indic_transliteration.py` (code fix). Dependency swap
+  (`fairseq` → `fairseq-fixed==0.12.3.1`) was done directly in the shared venv
+  (`/shared/zolvit-env`) — **not reflected in git**: `pyproject.toml` never
+  named `fairseq` directly (it's transitive via `ai4bharat-transliteration`),
+  and `uv.lock` (where the swap is recorded) is gitignored and untracked in
+  this repo.
+- **What:** Two independent, unrelated compatibility fixes were needed to
+  clear the "KNOWN LIMITATION" noted in the 2026-07-08 IndicXlit entry below:
+  1. **`fairseq` → `fairseq-fixed==0.12.3.1`**: the original `fairseq==0.12.2`
+     (its last release, 2022; upstream repo is archived) declares dataclass
+     fields with mutable defaults, which Python 3.11+ rejects outright
+     (`ValueError: mutable default ... is not allowed: use default_factory`).
+     `fairseq-fixed` is a maintained fork ("Now Supporting Python 3.11+") that
+     patches exactly this. It's a drop-in — installs from a prebuilt cp312
+     wheel, `import fairseq` still resolves, reporting version `0.12.3.1`.
+  2. **`torch.serialization.add_safe_globals([argparse.Namespace])`** in
+     `IndicTransliterator._get_engine()`, called immediately before
+     `XlitEngine(...)` is constructed. Fixing (1) surfaced a second, unrelated
+     failure: PyTorch 2.6 (this project's pinned version) defaults
+     `torch.load()` to `weights_only=True`, which refuses to unpickle the
+     `argparse.Namespace` fairseq's checkpoint format embeds (training args).
+     Narrowly allowlisting just that one class — not a blanket
+     `weights_only=False`, which would accept arbitrary pickled code from the
+     checkpoint — let the checkpoint load cleanly; no further "unsupported
+     global" errors turned up after that single addition.
+- **Why:** Both bridges (romanized→native pre-LLM, mixed-script→native
+  pre-TTS) were wired correctly from the start but degraded to a silent
+  pass-through, since `XlitEngine` never actually loaded. Fixing both
+  incompatibilities — the Python-version one, then the PyTorch-2.6
+  checkpoint-loading one it exposed — makes transliteration genuinely live.
+- **Verified live:**
+  - `enna document venum` → `என்ன டாக்குமெண்ட் வேணும்` (Bridge A)
+  - `இந்த registration முடிஞ்சது` → `இந்த ரிஜிஸ்ட்ரேஷன் முடிஞ்சது` (Bridge B)
+  - `mera GST number kya hai` → `मेरा GST नंबर क्या है` (Hindi; acronym preserved)
+  - `t._get_engine() is not None` → `True`, `t._engine_failed` → `False`
+  - `tests_multilang.py` still passes all 123 checks (unaffected — that suite
+    doesn't exercise IndicXlit itself)
+- **Caveat:** the `fairseq-fixed` swap is invisible to `uv sync`/`uv lock`: a
+  future lock regeneration from `pyproject.toml` alone would likely
+  reintroduce broken `fairseq==0.12.2`, since `ai4bharat-transliteration`'s own
+  declared dependency is literally named `fairseq`, not `fairseq-fixed`. Worth
+  a pinned override in `pyproject.toml` (e.g. `[tool.uv] override-dependencies`)
+  if this needs to survive a lock regeneration.
+
 ## 2026-07-08 (part 2)
 
 ### Feature: IndicXlit transliteration layer at the ASR→LLM and LLM→TTS bridges
@@ -31,17 +125,18 @@ the date, the files touched, what changed, and why.
   mixed scripts, which degrades pronunciation and causes stuttering at script
   boundaries. Transliterating to a single native script at each bridge gives the
   LLM and TTS clean, uniform text.
-- **KNOWN LIMITATION (not yet functional in this environment):** IndicXlit's
-  `XlitEngine` fails to load under Python 3.12 because its dependency `fairseq`
-  (0.12.2, its last release) is incompatible with Python 3.11+ (`mutable default
-  … is not allowed: use default_factory`). By design the layer **degrades
-  gracefully to a no-op** on load failure — the pipeline runs unchanged and
-  logs a warning — so transliteration currently does nothing here. The wiring is
-  complete and will activate automatically once the engine can load. To enable
-  it: run the pipeline on a Python 3.10 environment (a dedicated venv, since
-  `.venv` here is the shared `/shared/zolvit-env`), or install a Python-3.12-
-  compatible `fairseq` fork, or swap IndicXlit for a 3.12-compatible
-  transliteration backend behind the same `IndicTransliterator` interface.
+- **KNOWN LIMITATION (not yet functional in this environment) — RESOLVED
+  2026-07-09, see that entry above:** IndicXlit's `XlitEngine` fails to load
+  under Python 3.12 because its dependency `fairseq` (0.12.2, its last release)
+  is incompatible with Python 3.11+ (`mutable default … is not allowed: use
+  default_factory`). By design the layer **degrades gracefully to a no-op** on
+  load failure — the pipeline runs unchanged and logs a warning — so
+  transliteration currently does nothing here. The wiring is complete and will
+  activate automatically once the engine can load. To enable it: run the
+  pipeline on a Python 3.10 environment (a dedicated venv, since `.venv` here
+  is the shared `/shared/zolvit-env`), or install a Python-3.12-compatible
+  `fairseq` fork, or swap IndicXlit for a 3.12-compatible transliteration
+  backend behind the same `IndicTransliterator` interface.
 
 ## 2026-07-08
 
