@@ -54,6 +54,11 @@ VOICE_MODE_PER_LANGUAGE = "per-language"
 DEFAULT_CODE_SWITCH_VOICE_MODE = VOICE_MODE_UNIFIED
 SHORT_SEGMENT_CHARS = 45
 
+# Fixed RNG seed re-applied before every Parler decode so a given speaker
+# description always samples the SAME voice — see IndicParlerEngine.__init__ for
+# why this is required (do_sample=true + streaming per-sentence generation).
+GENERATION_SEED = 42
+
 _speakers_cache: dict | None = None
 
 
@@ -323,9 +328,23 @@ class IndicParlerEngine:
                 print(f"  attn={attn} unavailable ({type(exc).__name__}); trying next…")
         if self.model is None:
             raise last_err
-        self.model.eval()  # inference only: disables dropout so synthesis is deterministic
+        self.model.eval()  # inference only: disables dropout
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.description_tokenizer = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
+
+        # Voice consistency: indic-parler-tts ships generation_config with
+        # do_sample=true, so every generate() call SAMPLES a fresh voice
+        # realization from the speaker description. model.eval() only disables
+        # dropout — it does NOT make sampling deterministic. Without a fixed
+        # seed, the same speaker (e.g. the Tamil female voice) drifts audibly
+        # between independent calls: in the streaming assistant each sentence is
+        # its own synthesize() -> its own generate(), so a pure-Tamil reply
+        # would flip timbre sentence-to-sentence ("the speaker keeps changing").
+        # Re-seeding to the SAME value before every decode pins each speaker
+        # description to one stable voice, while different descriptions still
+        # sound different. Override per instance only if deliberate variation is
+        # wanted.
+        self.generation_seed = GENERATION_SEED
 
     def _speaker_by_name(self) -> dict:
         """Lazily build a {speaker_name: entry} index from speakers.json.
@@ -391,6 +410,12 @@ class IndicParlerEngine:
         # activation memory for this autoregressive decode on CUDA.
         if max_new_tokens is None:
             max_new_tokens = _token_budget(segment)
+        # Pin the sampling RNG to a fixed seed before every decode so the same
+        # speaker description yields a consistent voice across all segments and
+        # (crucially) across the separate per-sentence generate() calls the
+        # streaming assistant makes — otherwise do_sample=true lets the voice
+        # drift sentence-to-sentence. manual_seed seeds CUDA too when available.
+        self.torch.manual_seed(self.generation_seed)
         with self.torch.inference_mode():
             desc_inputs = self.description_tokenizer(description, return_tensors="pt").to(self.device)
             prompt_inputs = self.tokenizer(segment, return_tensors="pt").to(self.device)
