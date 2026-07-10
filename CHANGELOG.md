@@ -3,6 +3,43 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-10 (part 4)
+
+### Fix: speaker voice drifts between streamed sentences (Parler sampling)
+- **Files:** `code_switch_tts_v3.py`
+- **What:** Reported: "if spoken in Tamil the speakers change in between,
+  heavily distracting." Root cause: `ai4bharat/indic-parler-tts` ships a
+  `generation_config` with `do_sample=true`, so every `model.generate()`
+  call samples a fresh voice realization from the speaker description.
+  `model.eval()` only disables dropout — it does not make sampling
+  deterministic. In the streaming live assistant each sentence is its own
+  `synthesize()` → its own `generate()`, so a pure-Tamil reply flipped
+  timbre sentence-to-sentence even though every sentence used the same
+  Tamil speaker. Fix: re-seed `torch` to a fixed `GENERATION_SEED` before
+  every decode in `_generate_array`, pinning each speaker description to
+  one stable voice; different descriptions still sound different.
+- **Verified (GPU):** two independent `synthesize()` calls of the same
+  Tamil text now produce bit-identical audio (max abs diff 0.0). A
+  different seed produces different audio, confirming generation was
+  genuinely stochastic before and the seed now controls it.
+
+### Enhance: dynamic service support + fillers in every served language
+- **Files:** `live_assistant.py`
+- **What:** Two requests.
+  1. *All legal services.* The document-collection agent hardcoded company
+     incorporation in both the system prompt and the spoken greeting, so it
+     always steered callers to company registration. Refactored the prompt
+     into a service-agnostic base (`DOC_AGENT_BASE_PROMPT`) plus a `SERVICES`
+     registry — Auto-detect (default), company/LLP/OPC, GST, income tax/ITR,
+     trademark, MSME/Udyam, licences, and property/legal deeds — each with
+     its own document checklist and tailored greeting. Added a "Service"
+     selector to the sidebar: "Auto" has the agent ask the caller which
+     service they need and adapt; the rest go straight into one checklist.
+  2. *Fillers for all languages.* `FILLER_TEXTS` only covered en/hi/ta, so
+     Telugu/Kannada/Malayalam callers heard an English "one moment" before a
+     native reply. Added te/kn/ml translations and made the picker prefer the
+     pinned reply language when set, else the detected one.
+
 ## 2026-07-10 (part 3)
 
 ### Enhance: English pronunciation lexicon + gap-driven loanwords
