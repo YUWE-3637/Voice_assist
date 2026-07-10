@@ -157,13 +157,23 @@ def build_system_prompt(register: str = REGISTER_MODERN) -> str:
     Unknown register values fall back to MODERN. The register knob is
     language-agnostic — only the worked example is Tamil.
     """
-    language_section = _FORMAL_LANGUAGE if register == REGISTER_FORMAL else _MODERN_LANGUAGE
     return (
         _HEADER
         + _DOMAIN_PERSONA
         + _MULTILANG_RULE
-        + language_section
+        + language_register_instructions(register)
         + _VOICE_FIRST
         + _CULTURAL
         + _LENGTH
     )
+
+
+def language_register_instructions(register: str = REGISTER_MODERN) -> str:
+    """Return just the register-specific "Language & register" section.
+
+    Lets a caller with its own persona/task prompt (e.g. live_assistant.py's
+    document-collection agent) reuse the same audited modern/formal loanword
+    guidance without pulling in the general assistant persona from
+    `build_system_prompt`. Unknown register values fall back to MODERN.
+    """
+    return _FORMAL_LANGUAGE if register == REGISTER_FORMAL else _MODERN_LANGUAGE
