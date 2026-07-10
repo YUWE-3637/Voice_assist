@@ -3,6 +3,36 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-10 (part 3)
+
+### Enhance: English pronunciation lexicon + gap-driven loanwords
+- **Files:** `pronunciation_lexicon.json`, `tts_normalize_v3.py`,
+  `transliteration_map.json`, `gen_pronunciation_data.py`,
+  `tests_multilang.py`
+- **What:** Two related gaps found by re-examining a real logged
+  conversation:
+  1. `normalize_for_voice()` only ever consulted `pronunciation_lexicon.json`
+     for Indic voices — the "en" block was dead code, so the English voice
+     fell back entirely to the legacy `expand_acronyms()` table. This meant
+     PAN/TAN were letter-spelled ("pee ay en") in English but spoken as
+     words in every Indic language, and newer acronyms already present in
+     the Indic lexicons (OPC/DGFT/TM/IP/NGO) were missing for English.
+     Filled out the "en" block with all 40 acronyms (matching each term's
+     say=word/letters convention to how the Indic languages already say it),
+     and made `normalize_for_voice()` consult the lexicon for English too,
+     before `expand_acronyms()`.
+  2. The real conversation's Tamil sentence asking about identity proof,
+     passport, voter ID, and driving licence had no curated loanword entries
+     for those words, so they fell through to rough auto-transliteration.
+     Added identity/proof/passport/voter/mobile/photo/driving/licence/
+     signature to the shared `LOANWORDS` table (propagates to all 16
+     languages) and hand-curated Tamil's forms directly, then regenerated
+     both data files.
+- **Verified:** `tests_multilang.py` — 145/145 checks pass, including new
+  assertions for each loanword in Tamil/Hindi and the original real
+  sentence (`"proof எது? passport, voter ID, அல்லது driving licence?"`),
+  which now renders fully in Tamil script with no bare Latin left over.
+
 ## 2026-07-10 (part 2)
 
 ### Fix: speaker voice flips and slow-motion pacing on code-switched sentences
