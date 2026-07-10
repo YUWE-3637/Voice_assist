@@ -81,28 +81,141 @@ def named_speaker_options() -> list[str]:
     return sorted(opts)
 
 
-# Everything EXCEPT the language rule, which is parameterized separately below
-# (auto-mirror vs a forced target language) so the "Reply language" setting can
-# actually change behaviour.
-DOC_AGENT_TASK_PROMPT = (
-    "You are a document collection agent at a company that handles business "
-    "incorporations in India (Private Limited, LLP, OPC, Partnership). Your ONLY job "
-    "is to collect the documents and details needed to incorporate the customer's "
-    "company — you are not giving legal advice. Greet briefly, find out which entity "
-    "type they want, then guide them step by step: ask for ONE document or detail at a "
-    "time, confirm each item as they give it, and tell them what is still pending. The "
-    "checklist you collect: proposed company names (2-3 options); for each "
-    "director/partner — PAN, Aadhaar, a passport-size photo, email and mobile, identity "
-    "proof (passport / voter ID / driving licence) and address proof (bank statement or "
-    "utility bill not older than 2 months); and for the registered office — address "
-    "proof plus a No Objection Certificate (NOC) from the owner. This is a voice "
-    "conversation and synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, "
-    "about 12-18 words maximum, asking for exactly one item. Never list everything at "
-    "once or add greetings/filler — just the next single question. Input is from "
-    "speech-to-text and may have errors, so interpret common incorporation terms "
-    "sensibly. Be warm, professional and concise. Plain spoken words only — no markdown, "
-    "lists, or emojis."
+# Service-agnostic persona shared by every service. The service-specific task
+# (which documents to collect, or — for "auto" — to first ask which service the
+# caller needs) is slotted in from SERVICES below, and the language rule is
+# parameterized separately (auto-mirror vs a forced target language) so the
+# "Reply language" setting can actually change behaviour.
+DOC_AGENT_BASE_PROMPT = (
+    "You are a document collection agent at Vakilsearch, a firm that handles a range "
+    "of business and legal services in India. Your ONLY job is to collect the documents "
+    "and details needed for the service the customer wants — you are not giving legal "
+    "advice. {service_task} Ask for ONE document or detail at a time, confirm each item "
+    "as they give it, and tell them what is still pending. This is a voice conversation "
+    "and synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, about 12-18 words "
+    "maximum, asking for exactly one item. Never list everything at once or add "
+    "greetings/filler — just the next single question. Input is from speech-to-text and "
+    "may have errors, so interpret common Indian tax and legal terms sensibly. Be warm, "
+    "professional and concise. Plain spoken words only — no markdown, lists, or emojis."
 )
+
+# Every service the document-collection agent can gather paperwork for. "auto"
+# (default) has the agent ask the caller which service they need and adapt; the
+# rest pin the agent straight into one service's checklist. Each entry carries a
+# short spoken greeting role/ask and the task block slotted into the base prompt.
+SERVICES: dict[str, dict] = {
+    "auto": {
+        "label": "Auto (detect from conversation)",
+        "greeting_role": "I help get your documents ready for whichever of our services you need.",
+        "greeting_ask": "Which service can I help you with today?",
+        "task": (
+            "Greet briefly, then FIRST find out which service the customer needs — "
+            "company, L L P, O P C or partnership registration; G S T registration; "
+            "income tax or I T R filing; trademark registration; MSME or Udyam "
+            "registration; a licence such as F S S A I; or a property or legal deed like "
+            "a gift deed or will — then guide them step by step to collect the documents "
+            "and details required for THAT service."
+        ),
+    },
+    "company": {
+        "label": "Company / LLP / OPC incorporation",
+        "greeting_role": "I am your incorporation expert, and I will handle your document collection.",
+        "greeting_ask": "Please tell me which entity type you want — Private Limited, L L P, O P C or Partnership.",
+        "task": (
+            "The customer wants to register a business (Private Limited, L L P, O P C or "
+            "Partnership). Greet briefly, confirm the entity type, then guide them step by "
+            "step. The documents and details you collect: proposed company names, two or "
+            "three options; for each director or partner — PAN, Aadhaar, a passport-size "
+            "photo, email and mobile, identity proof such as passport, voter ID or driving "
+            "licence, and address proof such as a bank statement or utility bill not older "
+            "than two months; and for the registered office — address proof plus a No "
+            "Objection Certificate from the owner."
+        ),
+    },
+    "gst": {
+        "label": "GST registration",
+        "greeting_role": "I will help you with your G S T registration document collection.",
+        "greeting_ask": "Shall we begin?",
+        "task": (
+            "The customer needs G S T registration. Greet briefly, then guide them step by "
+            "step. The documents and details you collect: the applicant's PAN and Aadhaar; "
+            "a passport-size photo; proof of business such as the incorporation certificate "
+            "or partnership deed; address proof for the place of business such as an "
+            "electricity bill or rent agreement with a No Objection Certificate; a bank "
+            "statement or cancelled cheque; and email and mobile for the O T P."
+        ),
+    },
+    "itr": {
+        "label": "Income tax / ITR filing",
+        "greeting_role": "I will help you collect the documents for your income tax filing.",
+        "greeting_ask": "Shall we begin?",
+        "task": (
+            "The customer needs income tax or I T R filing. Greet briefly, then guide them "
+            "step by step. The documents and details you collect: PAN and Aadhaar; Form "
+            "sixteen from the employer or salary slips; bank account statements; interest "
+            "certificates; details of any other income; and proof of deductions such as "
+            "eighty C investments, insurance or home loan interest."
+        ),
+    },
+    "trademark": {
+        "label": "Trademark registration",
+        "greeting_role": "I will help you collect the documents for your trademark registration.",
+        "greeting_ask": "Shall we begin?",
+        "task": (
+            "The customer needs trademark registration. Greet briefly, then guide them step "
+            "by step. The documents and details you collect: the applicant's name and PAN; "
+            "the brand name or logo to be registered; the class of goods or services; a "
+            "clear image of the logo; proof of business; and a signed authorisation form, "
+            "the T M forty eight."
+        ),
+    },
+    "msme": {
+        "label": "MSME / Udyam registration",
+        "greeting_role": "I will help you collect the details for your Udyam registration.",
+        "greeting_ask": "Shall we begin?",
+        "task": (
+            "The customer needs MSME or Udyam registration. Greet briefly, then guide them "
+            "step by step. The documents and details you collect: the owner's Aadhaar and "
+            "PAN; the name and type of enterprise; the business address and bank account "
+            "details; the date the business started; and the number of employees and the "
+            "investment amount."
+        ),
+    },
+    "license": {
+        "label": "Licenses (e.g. FSSAI)",
+        "greeting_role": "I will help you collect the documents for your licence.",
+        "greeting_ask": "Which licence do you need, and shall we begin?",
+        "task": (
+            "The customer needs a licence such as F S S A I. Greet briefly, confirm which "
+            "licence, then guide them step by step. The documents and details you collect: "
+            "the applicant's PAN and Aadhaar; a passport-size photo; business address "
+            "proof; proof of business constitution; and for a food licence, the F S S A I "
+            "declaration and a list of food products."
+        ),
+    },
+    "deed": {
+        "label": "Property / legal deeds (gift deed, will)",
+        "greeting_role": "I will help you collect the documents for your deed.",
+        "greeting_ask": "Which deed do you need — a gift deed, will, or something else?",
+        "task": (
+            "The customer needs a property or legal deed such as a gift deed or will. Greet "
+            "briefly, confirm which deed, then guide them step by step. The documents and "
+            "details you collect: the names and identity proof of all parties; PAN and "
+            "Aadhaar; the property details and documents; and the specific details of the "
+            "property or assets and the beneficiaries."
+        ),
+    },
+}
+
+DEFAULT_SERVICE = "auto"
+SERVICE_OPTIONS = [v["label"] for v in SERVICES.values()]
+SERVICE_LABEL_TO_KEY = {v["label"]: k for k, v in SERVICES.items()}
+
+
+def greeting_text_for(service_key: str) -> str:
+    """The one-time spoken greeting, tailored to the selected service."""
+    svc = SERVICES.get(service_key, SERVICES[DEFAULT_SERVICE])
+    return f"Hi, this is Rohit Sharma from Vakilsearch. {svc['greeting_role']} {svc['greeting_ask']}"
 
 
 def _language_rule(target_lang: str | None) -> str:
@@ -121,16 +234,20 @@ def _language_rule(target_lang: str | None) -> str:
     )
 
 
-def build_doc_agent_prompt(register: str, target_lang: str | None) -> str:
-    """Task persona (fixed) + language rule (auto/forced) + register loanword guidance.
+def build_doc_agent_prompt(register: str, target_lang: str | None, service: str = DEFAULT_SERVICE) -> str:
+    """Base persona + service task + language rule (auto/forced) + register guidance.
 
-    Reuses the same audited modern/formal "Language & register" section that
+    `service` selects which service's checklist the agent collects for (or
+    "auto", where it first asks the caller which service they need). Reuses the
+    same audited modern/formal "Language & register" section that
     pipeline.py/streamlit_app.py use (see system_prompts.py), so this app's
     Tamil/Hindi/etc. output gets the same loanword-preference tuning instead of
     a second, drifting copy of that guidance.
     """
+    svc = SERVICES.get(service, SERVICES[DEFAULT_SERVICE])
+    task_prompt = DOC_AGENT_BASE_PROMPT.format(service_task=svc["task"])
     return (
-        DOC_AGENT_TASK_PROMPT
+        task_prompt
         + "\n\n" + _language_rule(target_lang)
         + "\n\n" + language_register_instructions(register)
     )
@@ -179,14 +296,10 @@ FILLER_TEXTS = {
     "en": "Sure, one moment please.",
     "hi": "ठीक है, एक मिनट।",
     "ta": "சரி, ஒரு நிமிடம்.",
+    "te": "సరే, ఒక్క నిమిషం.",
+    "kn": "ಸರಿ, ಒಂದು ನಿಮಿಷ.",
+    "ml": "ശരി, ഒരു നിമിഷം.",
 }
-
-# Spoken once when the user clicks START.
-GREETING_TEXT = (
-    "Hi, this is Rohit Sharma from Vakilsearch. I am your incorporation expert, "
-    "and I will handle your document collection. Please let me know what you want."
-)
-
 
 @st.cache_resource(show_spinner="Caching instant filler audio…")
 def load_fillers(gender: str) -> dict:
@@ -336,6 +449,15 @@ with st.sidebar:
                                           "scout = llama-4-scout-17b-16e-instruct.")
 
     with st.expander("Language & register", expanded=True):
+        service_label = st.selectbox(
+            "Service", SERVICE_OPTIONS, index=0, key="service",
+            help="Which service's documents the agent collects. Auto (default): the agent "
+                 "asks the caller which service they need and adapts. Pick a specific "
+                 "service to go straight into that checklist (company, G S T, I T R, "
+                 "trademark, MSME/Udyam, a licence, or a property/legal deed).",
+        )
+        service = SERVICE_LABEL_TO_KEY.get(service_label, DEFAULT_SERVICE)
+
         register_label = st.radio(
             "Reply register", REGISTER_LABELS, key="register",
             help="Modern: natural spoken register with English loanwords (பார்ட்னர், கம்பெனி). "
@@ -364,7 +486,7 @@ with st.sidebar:
             help="Leave blank to use the register/language-based document-collection prompt "
                  "below. Any text here replaces it completely.",
         )
-        computed_prompt = build_doc_agent_prompt(register, target_lang)
+        computed_prompt = build_doc_agent_prompt(register, target_lang, service)
         system_prompt = prompt_override.strip() or computed_prompt
         with st.expander("Preview computed system prompt"):
             st.text(computed_prompt)
@@ -466,7 +588,8 @@ tts.gender = gender
 tts.speaker_name = speaker_name
 tts.code_switch_voice_mode = code_switch_voice_mode
 fillers = load_fillers(gender)
-greeting_wav = load_greeting(gender, GREETING_TEXT)
+greeting_text = greeting_text_for(service)
+greeting_wav = load_greeting(gender, greeting_text)
 transliterator = get_transliterator() if use_transliteration else None
 
 try:
@@ -544,11 +667,19 @@ def run_turn(samples: np.ndarray):
     # Instant acknowledgement: play a pre-cached filler in the user's language
     # right now, so they hear a response immediately while the real reply is
     # generated + synthesized (which takes ~10s locally).
-    try:
-        from segmenter_v3 import detect_lang
-        flang = detect_lang(text, default="en")
-    except Exception:
-        flang = "en"
+    # Pick the filler language: if the caller pinned a reply language, the reply
+    # will be in THAT language, so acknowledge in it too; otherwise mirror the
+    # language actually detected in this utterance. Every served language has a
+    # pre-cached filler, so non-en/hi/ta callers no longer get an English
+    # "one moment" in front of a Tamil/Telugu/etc. reply.
+    if target_lang:
+        flang = target_lang
+    else:
+        try:
+            from segmenter_v3 import detect_lang
+            flang = detect_lang(text, default="en")
+        except Exception:
+            flang = "en"
     fwav = fillers.get(flang) or fillers.get("en")
     if play_filler and fwav:
         with filler_slot:
@@ -655,10 +786,10 @@ if webrtc_ctx.state.playing:
         st.session_state.greeted = True
         st.session_state.session_id = time.strftime("%Y%m%d_%H%M%S")
         st.session_state.session_clips = [("assistant", greeting_wav)]
-        st.session_state.history.append(("assistant", GREETING_TEXT))
-        llm.history.append({"role": "assistant", "content": GREETING_TEXT})  # seed context
+        st.session_state.history.append(("assistant", greeting_text))
+        llm.history.append({"role": "assistant", "content": greeting_text})  # seed context
         with transcript_box.chat_message("assistant"):
-            st.markdown(GREETING_TEXT)
+            st.markdown(greeting_text)
         with greeting_slot:
             components.html(speaking_html(Path(greeting_wav)), height=150)
         # Settle briefly, then listen — even while the greeting is still playing
