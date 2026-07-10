@@ -399,9 +399,27 @@ with st.sidebar:
                                help="Ignore bursts shorter than this (rejects coughs/clicks).")
         max_utterance = st.slider("Max utterance (s)", 5.0, 30.0, 15.0, 1.0,
                                   help="Hard cap on one turn so noise can't record forever and stall ASR.")
-        words_per_chunk = st.slider("Words per audio chunk", 1, 12, 3, 1,
-                                    help="1 = word-by-word (most incremental, but slowest & choppiest on "
-                                         "local CPU/MPS). Higher = smoother & faster total, less granular.")
+        chunk_mode = st.radio(
+            "Speech chunking", ["By sentence (recommended)", "By word-group (lowest latency)"],
+            key="chunk_mode",
+            help="By sentence: each full sentence is one TTS call, so a short trailing "
+                 "English word/phrase correctly borrows the sentence's own voice, and "
+                 "normal-length sentences don't trigger Parler's short-phrase slow-pacing "
+                 "safeguard. By word-group: starts speaking almost instantly, but each tiny "
+                 "group is synthesized in isolation — a group that happens to be a different "
+                 "language than its neighbours can flip to the WRONG SPEAKER (no sentence "
+                 "context to borrow from), and because every group is short, Parler's "
+                 "short-phrase pacing safeguard fires on nearly every group, sounding "
+                 "noticeably slower and more deliberate throughout.",
+        )
+        if chunk_mode.startswith("By sentence"):
+            chunk_chars = st.slider("Max chars per TTS chunk", 60, 320, 160, 10,
+                                    help="A sentence longer than this is still split, at a word "
+                                         "boundary, so no single TTS call runs too long.")
+        else:
+            words_per_chunk = st.slider("Words per audio chunk", 1, 12, 3, 1,
+                                        help="1 = word-by-word (most incremental, but the choppiest "
+                                             "and most prone to the voice/pacing issues above).")
         play_filler = st.toggle("Say 'one moment' before replying", value=False,
                                 help="A short spoken acknowledgement while the real reply is synthesized. "
                                      "Off by default so it doesn't repeat every turn.")
@@ -537,10 +555,20 @@ def run_turn(samples: np.ndarray):
             components.html(speaking_html(Path(fwav)), height=150)
         st.session_state.session_clips.append(("assistant", fwav))
 
-    from text_chunker import WordChunker
-    # Word-group streaming: each group is synthesized + played as soon as it's
-    # ready (set "Words per audio chunk" to 1 for true word-by-word).
-    chunker = WordChunker(words_per_chunk=words_per_chunk)
+    from text_chunker import SentenceChunker, WordChunker
+    if chunk_mode.startswith("By sentence"):
+        # Each full sentence is one TTS call, so segment_by_language +
+        # plan_segment_voices see the whole sentence together (a short
+        # trailing English word correctly borrows the sentence's own voice
+        # instead of flipping to its own, isolated speaker), and normal-length
+        # sentences don't trip Parler's short-phrase slow-pacing safeguard.
+        chunker = SentenceChunker(max_chars=chunk_chars)
+    else:
+        # Word-group streaming: each group is synthesized + played as soon as
+        # it's ready (set "Words per audio chunk" to 1 for true word-by-word).
+        # Trade-off: each group is a separate, isolated TTS call — see the
+        # "Speech chunking" help text for the voice/pacing side effects.
+        chunker = WordChunker(words_per_chunk=words_per_chunk)
     t1 = time.perf_counter()
     chunks_gen, _ = llm.stream_chat(llm_input)
     reply = ""
