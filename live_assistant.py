@@ -1,16 +1,25 @@
 """
 Hands-free browser voice assistant — LOCAL Whisper + LOCAL Indic Parler-TTS,
-OpenAI for the LLM layer only.
+OpenAI or Groq for the LLM layer.
 
 No buttons per turn: the mic streams continuously (streamlit-webrtc) and an
 energy-based VAD auto-detects when you stop speaking, then runs the turn:
 
     mic (continuous)  -> [silence detected]  -> local Whisper (STT)
-    -> gpt-4o-mini (streamed)  -> local Indic Parler (TTS)  -> spoken reply
+    -> Bridge A (IndicXlit, optional) -> LLM (streamed)
+    -> Bridge B (IndicXlit, optional) -> local Indic Parler (TTS) -> spoken reply
+
+Sidebar settings: reply register (modern/formal), reply language (auto-mirror
+the caller, or force one language), LLM backend (OpenAI/Groq), speaker
+selection (gender-based or a named voice), and code-switch voice mode —
+mirroring the equivalent settings in streamlit_app.py.
 
 Half-duplex: while it speaks the reply, incoming mic audio is discarded for a
 short cooldown so it doesn't transcribe its own voice. Press STOP on the widget
-to end.
+to end — the whole session's audio (greeting + every utterance + every reply)
+is merged into one file alongside a transcript, under
+pipeline_outputs/sessions/<timestamp>/. Use the sidebar's "Save session"
+button to do the same mid-conversation without stopping.
 
 Run:
     uv run streamlit run live_assistant.py --server.port 8502
@@ -36,18 +45,46 @@ except Exception:
     pass
 
 from logging_config import get_logger, setup_logging
+from system_prompts import REGISTER_MODERN, REGISTER_FORMAL, language_register_instructions
+from code_switch_tts_v3 import load_speakers_registry
+from indic_transliteration import get_transliterator
 
 setup_logging()
 log = get_logger(__name__)
 
 OUTPUT_DIR = Path("pipeline_outputs")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+SESSIONS_DIR = OUTPUT_DIR / "sessions"
 TARGET_SR = 16000  # Whisper's expected rate
 
 # Tokenizers fork warning otherwise spams the log during synthesis.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-DOC_AGENT_PROMPT = (
+# --- Settings option lists (mirrors streamlit_app.py's conventions) --------
+REGISTER_LABELS = ["Modern / Conversational (பேச்சு வழக்கு)", "Formal / Bookish (எழுத்து வழக்கு)"]
+GENDERS = ["female", "male"]
+SPEAKER_MODES = ["Gender-based", "Voice-based (named speaker)"]
+CODE_SWITCH_VOICE_MODES = ["unified", "per-language"]
+# "Auto" mirrors whichever language the caller speaks each turn (the original
+# behaviour). Picking one forces every reply into that language regardless.
+LANGUAGE_NAMES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam"}
+TARGET_LANG_OPTIONS = ["Auto (mirror caller)"] + [f"{name} ({code})" for code, name in LANGUAGE_NAMES.items()]
+
+
+def named_speaker_options() -> list[str]:
+    """All named speakers from speakers.json, as 'Name (lang, gender)' labels."""
+    registry = load_speakers_registry()
+    opts: list[str] = []
+    for lang, genders in registry.items():
+        for gender, entry in genders.items():
+            opts.append(f"{entry['name']} ({lang}, {gender})")
+    return sorted(opts)
+
+
+# Everything EXCEPT the language rule, which is parameterized separately below
+# (auto-mirror vs a forced target language) so the "Reply language" setting can
+# actually change behaviour.
+DOC_AGENT_TASK_PROMPT = (
     "You are a document collection agent at a company that handles business "
     "incorporations in India (Private Limited, LLP, OPC, Partnership). Your ONLY job "
     "is to collect the documents and details needed to incorporate the customer's "
@@ -61,14 +98,42 @@ DOC_AGENT_PROMPT = (
     "proof plus a No Objection Certificate (NOC) from the owner. This is a voice "
     "conversation and synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, "
     "about 12-18 words maximum, asking for exactly one item. Never list everything at "
-    "once or add greetings/filler — just the next single question. "
-    "LANGUAGE RULE (critical): reply ENTIRELY in the SAME language the user used — "
-    "Tamil to Tamil, Hindi to Hindi, English to English; never mix unless they do. Keep "
-    "standard acronyms (PAN, DSC, DIN, LLP, NOC, MoA, AoA) as-is. Input is from "
+    "once or add greetings/filler — just the next single question. Input is from "
     "speech-to-text and may have errors, so interpret common incorporation terms "
     "sensibly. Be warm, professional and concise. Plain spoken words only — no markdown, "
     "lists, or emojis."
 )
+
+
+def _language_rule(target_lang: str | None) -> str:
+    """The LANGUAGE RULE paragraph: auto-mirror the caller, or force one language."""
+    if target_lang:
+        name = LANGUAGE_NAMES.get(target_lang, target_lang)
+        return (
+            f"LANGUAGE RULE (critical): reply ENTIRELY in {name}, regardless of which "
+            "language the caller uses. Keep standard acronyms (PAN, DSC, DIN, LLP, NOC, "
+            "MoA, AoA) as-is."
+        )
+    return (
+        "LANGUAGE RULE (critical): reply ENTIRELY in the SAME language the user used — "
+        "Tamil to Tamil, Hindi to Hindi, English to English; never mix unless they do. "
+        "Keep standard acronyms (PAN, DSC, DIN, LLP, NOC, MoA, AoA) as-is."
+    )
+
+
+def build_doc_agent_prompt(register: str, target_lang: str | None) -> str:
+    """Task persona (fixed) + language rule (auto/forced) + register loanword guidance.
+
+    Reuses the same audited modern/formal "Language & register" section that
+    pipeline.py/streamlit_app.py use (see system_prompts.py), so this app's
+    Tamil/Hindi/etc. output gets the same loanword-preference tuning instead of
+    a second, drifting copy of that guidance.
+    """
+    return (
+        DOC_AGENT_TASK_PROMPT
+        + "\n\n" + _language_rule(target_lang)
+        + "\n\n" + language_register_instructions(register)
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -97,9 +162,15 @@ def load_tts():
 
 
 @st.cache_resource(show_spinner="Connecting OpenAI LLM…")
-def load_llm(model: str, system_prompt: str):
+def load_openai_llm(model: str, system_prompt: str):
     from openai_llm import OpenAIChat
     return OpenAIChat(model=model, system_prompt=system_prompt)
+
+
+@st.cache_resource(show_spinner="Connecting Groq LLM…")
+def load_groq_llm(model: str, system_prompt: str):
+    from groq_llm import GroqChat
+    return GroqChat(model=model, system_prompt=system_prompt)
 
 
 # Short acknowledgement lines, pre-synthesized once so there's an INSTANT spoken
@@ -139,7 +210,7 @@ def load_greeting(gender: str, text: str) -> str:
     return str(w)
 
 
-def merge_wavs(paths: list[Path], gap_s: float = 0.2) -> Path | None:
+def merge_wavs(paths: list[Path], gap_s: float = 0.2, out_path: Path | None = None) -> Path | None:
     import soundfile as sf
     if not paths:
         return None
@@ -150,9 +221,26 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.2) -> Path | None:
         blocks.append(audio)
         blocks.append(np.zeros(int(sr * gap_s), dtype="float32"))
     merged = np.concatenate(blocks[:-1]) if len(blocks) > 1 else blocks[0]
-    out = OUTPUT_DIR / f"reply_{int(time.time())}.wav"
+    out = out_path or (OUTPUT_DIR / f"reply_{int(time.time())}.wav")
+    out.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out), merged, sr)
     return out
+
+
+def save_session() -> Path | None:
+    """Merge every clip played this session (greeting + user utterances +
+    assistant replies, in the order they happened) into one audio file, and
+    write a matching plain-text transcript — both in one per-session folder.
+    """
+    clips = [Path(p) for _role, p in st.session_state.get("session_clips", []) if p and Path(p).exists()]
+    session_id = st.session_state.get("session_id")
+    if not clips or not session_id:
+        return None
+    session_dir = SESSIONS_DIR / session_id
+    audio_path = merge_wavs(clips, gap_s=0.3, out_path=session_dir / "conversation_audio.wav")
+    lines = [f"{'You' if role == 'user' else 'Assistant'}: {text}" for role, text in st.session_state.history]
+    (session_dir / "transcript.txt").write_text("\n".join(lines), encoding="utf-8")
+    return audio_path
 
 
 # ----------------------------------------------------------------------------
@@ -230,38 +318,115 @@ def speaking_html(wav_path: Path) -> str:
 
 st.set_page_config(page_title="Hands-free Voice Assistant", page_icon="🎙️", layout="centered")
 st.title("🎙️ Hands-free Voice Assistant")
-st.caption("Local Whisper + local Indic Parler-TTS · OpenAI LLM · auto-silence, no buttons.")
+st.caption("Local Whisper + local Indic Parler-TTS · OpenAI/Groq LLM · auto-silence, no buttons.")
 
 with st.sidebar:
     st.header("⚙️ Settings")
-    whisper_model = st.selectbox("Local Whisper (STT)", ["tiny", "base", "small", "medium", "large-v3"], index=2)
-    llm_model = st.text_input("OpenAI LLM", value=os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini"))
-    gender = st.selectbox("Parler voice gender (TTS)", ["female", "male"], index=0,
-                          help="The matching named speaker per language is resolved from speakers.json.")
-    silence_timeout = st.slider("Silence to end turn (s)", 0.4, 2.5, 1.0, 0.1)
-    threshold = st.slider("Mic sensitivity (RMS)", 0.003, 0.08, 0.025, 0.001,
-                          help="Lower = more sensitive. Raise if it triggers on background noise.")
-    min_speech = st.slider("Min speech to count (s)", 0.1, 1.5, 0.5, 0.1,
-                           help="Ignore bursts shorter than this (rejects coughs/clicks).")
-    max_utterance = st.slider("Max utterance (s)", 5.0, 30.0, 15.0, 1.0,
-                              help="Hard cap on one turn so noise can't record forever and stall ASR.")
-    words_per_chunk = st.slider("Words per audio chunk", 1, 12, 3, 1,
-                                help="1 = word-by-word (most incremental, but slowest & choppiest on "
-                                     "local CPU/MPS). Higher = smoother & faster total, less granular.")
-    play_filler = st.toggle("Say 'one moment' before replying", value=False,
-                            help="A short spoken acknowledgement while the real reply is synthesized. "
-                                 "Off by default so it doesn't repeat every turn.")
-    system_prompt = st.text_area(
-        "System prompt",
-        value=DOC_AGENT_PROMPT,
-        height=220,
-    )
-    if st.button("🗑️ Clear conversation"):
-        st.session_state.history = []
-        st.rerun()
+
+    with st.expander("ASR / LLM", expanded=True):
+        whisper_model = st.selectbox("Local Whisper (STT)", ["tiny", "base", "small", "medium", "large-v3"], index=2)
+        llm_backend = st.radio("LLM backend", ["OpenAI", "Groq"], key="llm_backend", horizontal=True,
+                               help="OpenAI (gpt-4o-mini default): strong quality/cost. Groq: notably "
+                                    "faster time-to-first-token, useful when latency matters most.")
+        if llm_backend == "OpenAI":
+            llm_model = st.text_input("OpenAI model", value=os.getenv("VALIDATION_AGENT_MODEL", "gpt-4o-mini"))
+        else:
+            llm_model = st.selectbox("Groq model", ["8b", "70b", "scout"], index=1,
+                                     help="8b = llama-3.1-8b-instant, 70b = llama-3.3-70b-versatile, "
+                                          "scout = llama-4-scout-17b-16e-instruct.")
+
+    with st.expander("Language & register", expanded=True):
+        register_label = st.radio(
+            "Reply register", REGISTER_LABELS, key="register",
+            help="Modern: natural spoken register with English loanwords (பார்ட்னர், கம்பெனி). "
+                 "Formal: literary/written register with native vocabulary (பங்குதாரர், நிறுவனம்).",
+        )
+        register = REGISTER_MODERN if register_label.startswith("Modern") else REGISTER_FORMAL
+
+        target_lang_label = st.selectbox(
+            "Reply language", TARGET_LANG_OPTIONS, index=0,
+            help="Auto (default): mirrors whichever language the caller speaks each turn. "
+                 "Pick a specific language to force every reply into it regardless of the caller.",
+        )
+        target_lang = None
+        if target_lang_label != TARGET_LANG_OPTIONS[0]:
+            target_lang = target_lang_label.split("(")[-1].rstrip(")")
+
+        use_transliteration = st.toggle(
+            "Clean romanized/mixed-script text (IndicXlit)", value=True,
+            help="Bridge A: converts romanized speech (e.g. 'enna document venum') to native "
+                 "script before the LLM sees it. Bridge B: flattens English words dropped into "
+                 "an Indian-language reply into one consistent script before it's spoken.",
+        )
+
+        prompt_override = st.text_area(
+            "System prompt override (advanced)", value="", height=100,
+            help="Leave blank to use the register/language-based document-collection prompt "
+                 "below. Any text here replaces it completely.",
+        )
+        computed_prompt = build_doc_agent_prompt(register, target_lang)
+        system_prompt = prompt_override.strip() or computed_prompt
+        with st.expander("Preview computed system prompt"):
+            st.text(computed_prompt)
+
+    with st.expander("Voice — Indic Parler TTS", expanded=True):
+        speaker_mode = st.radio(
+            "Speaker selection", SPEAKER_MODES, key="speaker_mode",
+            help="Gender-based: pick male/female and the right named speaker per language is "
+                 "resolved automatically from speakers.json. Voice-based: pick one specific "
+                 "named speaker, used for the whole reply regardless of language.",
+        )
+        speaker_name = None
+        if speaker_mode == SPEAKER_MODES[0]:
+            gender = st.radio("Voice gender", GENDERS, index=0, horizontal=True, key="voice_gender",
+                              help="The matching named speaker per language is resolved from speakers.json.")
+        else:
+            picked = st.selectbox("Named speaker", named_speaker_options(), key="named_speaker")
+            speaker_name = picked.split(" (")[0]  # extract the bare name
+            gender = "female"  # unused once speaker_name is set; kept for cache-key stability
+        code_switch_voice_mode = st.selectbox(
+            "Code-switch voice mode", CODE_SWITCH_VOICE_MODES, index=0, key="code_switch_voice_mode",
+            help="unified (default): inline English words inside a native sentence are spoken "
+                 "by the surrounding language's voice. per-language: every run uses its own "
+                 "language's voice (only applies in Gender-based mode).",
+        )
+
+    with st.expander("Voice activity detection"):
+        silence_timeout = st.slider("Silence to end turn (s)", 0.4, 2.5, 1.0, 0.1)
+        threshold = st.slider("Mic sensitivity (RMS)", 0.003, 0.08, 0.025, 0.001,
+                              help="Lower = more sensitive. Raise if it triggers on background noise.")
+        min_speech = st.slider("Min speech to count (s)", 0.1, 1.5, 0.5, 0.1,
+                               help="Ignore bursts shorter than this (rejects coughs/clicks).")
+        max_utterance = st.slider("Max utterance (s)", 5.0, 30.0, 15.0, 1.0,
+                                  help="Hard cap on one turn so noise can't record forever and stall ASR.")
+        words_per_chunk = st.slider("Words per audio chunk", 1, 12, 3, 1,
+                                    help="1 = word-by-word (most incremental, but slowest & choppiest on "
+                                         "local CPU/MPS). Higher = smoother & faster total, less granular.")
+        play_filler = st.toggle("Say 'one moment' before replying", value=False,
+                                help="A short spoken acknowledgement while the real reply is synthesized. "
+                                     "Off by default so it doesn't repeat every turn.")
+
+    st.divider()
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("🗑️ Clear conversation"):
+            st.session_state.history = []
+            st.session_state.session_clips = []
+            st.session_state.session_id = None
+            st.rerun()
+    with col2:
+        if st.button("💾 Save session"):
+            saved = save_session()
+            if saved:
+                st.success(f"Saved: {saved.parent}")
+            else:
+                st.warning("Nothing to save yet.")
 
 if not (os.getenv("VALIDATION_AGENT_API_KEY") or os.getenv("OPENAI_API_KEY")):
     st.error("No OpenAI key found. Set VALIDATION_AGENT_API_KEY in .env.")
+    st.stop()
+if llm_backend == "Groq" and not (os.getenv("OPEN_SOURCE_VALIDATION_AGENT_API_KEY") or os.getenv("GROQ_API_KEY")):
+    st.error("No Groq key found. Set OPEN_SOURCE_VALIDATION_AGENT_API_KEY in .env.")
     st.stop()
 
 if "history" not in st.session_state:
@@ -270,14 +435,21 @@ if "chunk_ctr" not in st.session_state:
     st.session_state.chunk_ctr = 0  # cycles through CHUNK_SLOTS for streamed audio
 if "greeted" not in st.session_state:
     st.session_state.greeted = False  # play the greeting once per START
+if "session_clips" not in st.session_state:
+    st.session_state.session_clips = []  # ordered [(role, wav_path_str), ...] for this session
+if "session_id" not in st.session_state:
+    st.session_state.session_id = None  # set once, at the first greeting of a session
 
 # Load everything up-front so the first utterance isn't penalised.
 asr = load_asr(whisper_model)
 tts = load_tts()
-llm = load_llm(llm_model, system_prompt)
+llm = load_groq_llm(llm_model, system_prompt) if llm_backend == "Groq" else load_openai_llm(llm_model, system_prompt)
 tts.gender = gender
+tts.speaker_name = speaker_name
+tts.code_switch_voice_mode = code_switch_voice_mode
 fillers = load_fillers(gender)
 greeting_wav = load_greeting(gender, GREETING_TEXT)
+transliterator = get_transliterator() if use_transliteration else None
 
 try:
     from streamlit_webrtc import webrtc_streamer, WebRtcMode
@@ -332,6 +504,7 @@ def run_turn(samples: np.ndarray):
     in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
     sf.write(str(in_wav), samples, TARGET_SR)
     audio_secs = samples.size / TARGET_SR
+    st.session_state.session_clips.append(("user", str(in_wav)))
 
     t0 = time.perf_counter()
     text, _, _ = asr.transcribe(in_wav, language=None)
@@ -345,6 +518,11 @@ def run_turn(samples: np.ndarray):
     with transcript_box.chat_message("user"):
         st.markdown(text)
 
+    # Bridge A (pre-LLM): clean romanized/mixed-script speech into native script
+    # before the LLM sees it — also makes the LANGUAGE RULE's language-mirroring
+    # unambiguous (a romanized Tamil sentence reads as English to a naive check).
+    llm_input = transliterator.normalize_for_llm(text) if transliterator else text
+
     # Instant acknowledgement: play a pre-cached filler in the user's language
     # right now, so they hear a response immediately while the real reply is
     # generated + synthesized (which takes ~10s locally).
@@ -357,13 +535,14 @@ def run_turn(samples: np.ndarray):
     if play_filler and fwav:
         with filler_slot:
             components.html(speaking_html(Path(fwav)), height=150)
+        st.session_state.session_clips.append(("assistant", fwav))
 
     from text_chunker import WordChunker
     # Word-group streaming: each group is synthesized + played as soon as it's
     # ready (set "Words per audio chunk" to 1 for true word-by-word).
     chunker = WordChunker(words_per_chunk=words_per_chunk)
     t1 = time.perf_counter()
-    chunks_gen, _ = llm.stream_chat(text)
+    chunks_gen, _ = llm.stream_chat(llm_input)
     reply = ""
     n_chunks = 0
     idx = 0
@@ -379,12 +558,17 @@ def run_turn(samples: np.ndarray):
         nonlocal idx, tts_sec, first_audio_at, total_audio, n_chunks
         if not t.strip():
             return
+        # Bridge B (pre-TTS): flatten any English words the LLM dropped into an
+        # Indian-language sentence into one consistent script before synthesis,
+        # so the voice doesn't switch scripts mid-utterance.
+        spoken = transliterator.normalize_for_tts(t) if transliterator else t
         idx += 1
         ts = time.perf_counter()
-        w, _, adur = tts.synthesize(t, index=idx)
+        w, _, adur = tts.synthesize(spoken, index=idx)
         tts_sec += time.perf_counter() - ts
         total_audio += adur
         n_chunks += 1
+        st.session_state.session_clips.append(("assistant", str(w)))
         if first_audio_at is None:
             first_audio_at = time.perf_counter() - t1
             filler_slot.empty()  # real reply audio is starting; drop the filler
@@ -441,6 +625,8 @@ if webrtc_ctx.state.playing:
     # Speak the intro once, right after START — before listening.
     if not st.session_state.greeted:
         st.session_state.greeted = True
+        st.session_state.session_id = time.strftime("%Y%m%d_%H%M%S")
+        st.session_state.session_clips = [("assistant", greeting_wav)]
         st.session_state.history.append(("assistant", GREETING_TEXT))
         llm.history.append({"role": "assistant", "content": GREETING_TEXT})  # seed context
         with transcript_box.chat_message("assistant"):
@@ -531,6 +717,12 @@ if webrtc_ctx.state.playing:
                     cooldown_until = time.time() + 1.2
                     last_voice = time.time()
                     status.caption("🎧 Listening…")
+
+    # Stream ended (STOP clicked) — persist the whole session's audio + transcript
+    # (greeting + every user utterance + every reply chunk, in order) in one go.
+    saved = save_session()
+    if saved:
+        log.info("Session saved: %s", saved.parent)
 else:
     status.caption("⏸️ Click START above to begin.")
     viz_slot.empty()
