@@ -1,0 +1,30 @@
+# Keep the build context small & secrets out of the image.
+.git
+.venv
+__pycache__
+*.pyc
+.env
+.env.*
+.hf_cache
+
+# Generated audio / test artifacts (regenerated at runtime)
+pipeline_outputs/
+model_outputs/
+sample_outputs/
+output.wav
+*.wav
+*.m4a
+
+# Notebooks & scratch
+*.ipynb
+junk/
+transcript_files/
+
+# Editor/tooling
+.vscode
+.idea
+.cursor
+.codeium
+.codex
+.lightning_studio
+.DS_Store

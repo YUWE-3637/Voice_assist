@@ -1,0 +1,26 @@
+# One-command GPU run:  docker compose up --build
+# Needs: NVIDIA driver on host + nvidia-container-toolkit installed.
+services:
+  voice-assistant:
+    build: .
+    image: voice-assistant
+    ports:
+      - "80:8501"          # host :80 -> container :8501, so `ngrok http ... 80` works
+    env_file:
+      - .env                      # VALIDATION_AGENT_API_KEY, VALIDATION_AGENT_MODEL, HF_TOKEN
+    volumes:
+      - hf_cache:/app/.hf_cache   # persist the ~5GB model weights across restarts
+      - ./pipeline_outputs:/app/pipeline_outputs
+    # GPU access (needs nvidia-container-toolkit). Widely-supported form; if your
+    # Docker Compose is recent you can instead use the one-liner `gpus: all`.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  hf_cache:

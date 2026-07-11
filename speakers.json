@@ -1,0 +1,156 @@
+{
+  "as": {
+    "male": {
+      "name": "Amit",
+      "description": "Amit is a young Indian professional speaking clear, contemporary Assamese with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Sita",
+      "description": "Sita is a young Indian professional speaking clear, contemporary Assamese with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "bn": {
+    "male": {
+      "name": "Arjun",
+      "description": "Arjun is a young Indian professional speaking clear, contemporary Bengali with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Aditi",
+      "description": "Aditi is a young Indian professional speaking clear, contemporary Bengali with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "brx": {
+    "male": {
+      "name": "Bikram",
+      "description": "Bikram is a young Indian professional speaking clear, contemporary Bodo with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Maya",
+      "description": "Maya is a young Indian professional speaking clear, contemporary Bodo with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "doi": {
+    "male": {
+      "name": "Karan",
+      "description": "Karan is a young Indian professional speaking clear, contemporary Dogri with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "en": {
+    "male": {
+      "name": "Thoma",
+      "description": "Thoma is a young Indian professional speaking clear, contemporary English with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Mary",
+      "description": "Mary is a young Indian professional speaking clear, contemporary English with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "gu": {
+    "male": {
+      "name": "Yash",
+      "description": "Yash is a young Indian professional speaking clear, contemporary Gujarati with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Neha",
+      "description": "Neha is a young Indian professional speaking clear, contemporary Gujarati with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "hi": {
+    "male": {
+      "name": "Rohit",
+      "description": "Rohit is a young Indian professional speaking clear, contemporary Hindi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Divya",
+      "description": "Divya is a young Indian professional speaking clear, contemporary Hindi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "kn": {
+    "male": {
+      "name": "Suresh",
+      "description": "Suresh is a young Indian professional speaking clear, contemporary Kannada with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Anu",
+      "description": "Anu is a young Indian professional speaking clear, contemporary Kannada with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "ml": {
+    "male": {
+      "name": "Harish",
+      "description": "Harish is a young Indian professional speaking clear, contemporary Malayalam with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Anjali",
+      "description": "Anjali is a young Indian professional speaking clear, contemporary Malayalam with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "mni": {
+    "male": {
+      "name": "Ranjit",
+      "description": "Ranjit is a young Indian professional speaking clear, contemporary Manipuri with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "mr": {
+    "male": {
+      "name": "Sanjay",
+      "description": "Sanjay is a young Indian professional speaking clear, contemporary Marathi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Sunita",
+      "description": "Sunita is a young Indian professional speaking clear, contemporary Marathi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "ne": {
+    "female": {
+      "name": "Amrita",
+      "description": "Amrita is a young Indian professional speaking clear, contemporary Nepali with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "or": {
+    "male": {
+      "name": "Manas",
+      "description": "Manas is a young Indian professional speaking clear, contemporary Odia with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Debjani",
+      "description": "Debjani is a young Indian professional speaking clear, contemporary Odia with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "pa": {
+    "male": {
+      "name": "Divjot",
+      "description": "Divjot is a young Indian professional speaking clear, contemporary Punjabi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Gurpreet",
+      "description": "Gurpreet is a young Indian professional speaking clear, contemporary Punjabi with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "sa": {
+    "male": {
+      "name": "Aryan",
+      "description": "Aryan is a young Indian professional speaking clear, contemporary Sanskrit with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "ta": {
+    "male": {
+      "name": "Jaya",
+      "description": "Jaya is a young Indian professional speaking clear, contemporary Tamil with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Kavitha",
+      "description": "Kavitha is a young Indian professional speaking clear, contemporary Tamil with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  },
+  "te": {
+    "male": {
+      "name": "Prakash",
+      "description": "Prakash is a young Indian professional speaking clear, contemporary Telugu with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    },
+    "female": {
+      "name": "Lalitha",
+      "description": "Lalitha is a young Indian professional speaking clear, contemporary Telugu with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."
+    }
+  }
+}
