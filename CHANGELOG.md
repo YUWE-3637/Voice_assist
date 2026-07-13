@@ -84,6 +84,19 @@ phases + four independent tasks, each its own commit.
   fire the action. Verified: FSSAI query returns the exact verified doc list + a
   link-send, with no ID asked by voice.
 
+### Fixes from the live Tamil+English verification session
+- **Files:** `tts_normalize_v3.py`, `code_switch_tts_v3.py`, `tests_multilang.py`
+- **"No Objection Certificate" → "number Objection Certificate":** `"No"`/`"no"`
+  was expanded to "number" unconditionally. Now only before a digit ("No. 5",
+  "Flat No 12"); bare "No" and "No Objection Certificate" are left alone.
+- **Native Tamil voiced by the English speaker (speaker overlap):** in
+  `plan_segment_voices` "unified" mode, a sentence splitting into a short Tamil +
+  short English fragment could put the Tamil text on the English voice (char-
+  count tiebreak favoured the longer English fragment). Now an Indic segment
+  always keeps its own voice; only English fragments borrow, and the dominant
+  fallback prefers the Indic language — so a Tamil reply is one Tamil voice with
+  inline English (PAN, GST, NOC) folded in.
+
 ### Note — dependency caveat (uv + fairseq)
 Each `uv add` re-pulls the broken `fairseq==0.12.2` as a transitive dep; the
 working `fairseq-fixed==0.12.3.1` must be reinstalled into the venv afterward
