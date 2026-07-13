@@ -48,6 +48,7 @@ from logging_config import get_logger, setup_logging
 from system_prompts import REGISTER_MODERN, REGISTER_FORMAL, language_register_instructions
 from code_switch_tts_v3 import load_speakers_registry
 from indic_transliteration import get_transliterator
+from resource_monitor import ResourceMonitor, render_sidebar
 
 setup_logging()
 log = get_logger(__name__)
@@ -323,6 +324,14 @@ def load_greeting(gender: str, text: str) -> str:
     return str(w)
 
 
+@st.cache_resource(show_spinner=False)
+def load_resource_monitor() -> ResourceMonitor:
+    """One CPU/GPU sampler per process (NVML handle reused). No background
+    thread here — the app samples on demand and renders it in the sidebar, so
+    the cost is one cheap read per refresh rather than a always-on logger."""
+    return ResourceMonitor(interval=2.0)
+
+
 def merge_wavs(paths: list[Path], gap_s: float = 0.2, out_path: Path | None = None) -> Path | None:
     import soundfile as sf
     if not paths:
@@ -562,6 +571,12 @@ with st.sidebar:
             else:
                 st.warning("Nothing to save yet.")
 
+    st.divider()
+    st.caption("🖥️ System monitor")
+    # Rendered/refreshed below (needs `resmon`, created after this block) and
+    # updated live from the capture loop.
+    monitor_slot = st.empty()
+
 if not (os.getenv("VALIDATION_AGENT_API_KEY") or os.getenv("OPENAI_API_KEY")):
     st.error("No OpenAI key found. Set VALIDATION_AGENT_API_KEY in .env.")
     st.stop()
@@ -591,6 +606,20 @@ fillers = load_fillers(gender)
 greeting_text = greeting_text_for(service)
 greeting_wav = load_greeting(gender, greeting_text)
 transliterator = get_transliterator() if use_transliteration else None
+resmon = load_resource_monitor()
+st.session_state.setdefault("last_stage_note", "")
+
+
+def refresh_monitor() -> None:
+    """Sample CPU/GPU once and repaint the sidebar panel in place. Cheap."""
+    try:
+        render_sidebar(resmon.sample(), container=monitor_slot,
+                       stage_note=st.session_state.last_stage_note)
+    except Exception:
+        pass
+
+
+refresh_monitor()
 
 try:
     from streamlit_webrtc import webrtc_streamer, WebRtcMode
@@ -749,6 +778,10 @@ def run_turn(samples: np.ndarray):
     llm_sec = time.perf_counter() - t1 - tts_sec
 
     st.session_state.history.append(("assistant", reply))
+    # Per-stage timing for the sidebar monitor ("which stage is slow").
+    st.session_state.last_stage_note = (
+        f"ASR {asr_sec:.1f}s · LLM {llm_sec:.1f}s · TTS {tts_sec:.1f}s"
+    )
     print(
         f"[turn] audio {audio_secs:.1f}s | ASR {asr_sec:.1f}s | "
         f"LLM ttft {ttft or 0:.1f}s/total {llm_sec:.1f}s | "
@@ -811,6 +844,11 @@ if webrtc_ctx.state.playing:
             # (prevents the status getting stuck on "Speaking…").
             if time.time() >= cooldown_until:
                 status.caption("🎧 Listening…")
+            # Refresh the resource panel on idle ticks, throttled to the
+            # monitor interval so sampling stays cheap.
+            if time.time() - st.session_state.get("_mon_last", 0.0) >= resmon.interval:
+                st.session_state._mon_last = time.time()
+                refresh_monitor()
             continue
         except Exception:
             # Transient WebRTC hiccup — keep the loop alive, don't die mid-session.
@@ -869,6 +907,7 @@ if webrtc_ctx.state.playing:
                     viz_slot.empty()
                     # run_turn streams each reply chunk's audio as it's made.
                     run_turn(utterance)
+                    refresh_monitor()  # show this turn's stage timings + load
                     # Drop the mic backlog from the slow synthesis window, settle
                     # briefly (echo-cancellation handles the rest), then resume
                     # listening immediately — even while the reply is still playing.

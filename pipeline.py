@@ -253,6 +253,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--live-max-seconds", type=float, default=20.0, help="Maximum live utterance duration")
     parser.add_argument("--live-max-wait-seconds", type=float, default=30.0, help="Maximum wait for speech before retrying")
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+    parser.add_argument("--monitor-interval", type=float, default=0.0,
+                        help="If > 0, log a CPU/GPU resource summary every N seconds during the run "
+                             "(0 disables). Per-stage ASR/LLM/TTS timing is already reported per turn.")
     return parser
 
 
@@ -265,12 +268,25 @@ def main() -> None:
     )
 
     pipeline = VoiceAssistantPipeline(args)
-    if args.audio_file:
-        pipeline.run_turn(args.audio_file, user_stopped_at_now=True)
-    elif args.live_conversation:
-        pipeline.live_loop()
-    else:
-        pipeline.loop(record_seconds=args.record_seconds)
+
+    # Optional CPU/GPU resource monitor: a cheap background thread that logs a
+    # one-line CPU/RAM/GPU-util/VRAM/temp summary every N seconds. Per-stage
+    # ASR/LLM/TTS timing is already produced per turn by PerformanceMonitor.
+    res_monitor = None
+    if args.monitor_interval and args.monitor_interval > 0:
+        from resource_monitor import ResourceMonitor
+        res_monitor = ResourceMonitor(interval=args.monitor_interval).start()
+
+    try:
+        if args.audio_file:
+            pipeline.run_turn(args.audio_file, user_stopped_at_now=True)
+        elif args.live_conversation:
+            pipeline.live_loop()
+        else:
+            pipeline.loop(record_seconds=args.record_seconds)
+    finally:
+        if res_monitor is not None:
+            res_monitor.stop()
 
 
 if __name__ == "__main__":
