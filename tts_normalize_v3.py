@@ -117,14 +117,17 @@ ABBREVIATION_OVERRIDES = {
     "ltd": "limited",
     "Pvt": "Private",
     "pvt": "private",
-    "No": "number",
-    "no": "number",
 }
 
 _ACRONYM_RE = re.compile(r"\b[A-Z](?:\.?[A-Z]){1,}\b")
 _ABBREVIATION_RE = re.compile(
     r"\b(" + "|".join(re.escape(k) for k in sorted(ABBREVIATION_OVERRIDES, key=len, reverse=True)) + r")\.?\b"
 )
+# "No"/"No." -> "number" ONLY as the numbering abbreviation, i.e. when a number
+# follows ("No. 5", "Flat No 12"). Bare "No" (negation) and phrases like "No
+# Objection Certificate" must be left alone — the old unconditional rule voiced
+# them as "number Objection Certificate".
+_NO_NUMBER_RE = re.compile(r"\b[Nn]o\.?(?=\s*\d)")
 
 
 _ROMANIZED_OVERRIDE_RE = re.compile(
@@ -164,7 +167,8 @@ def expand_acronyms(text: str, sep: str = LETTER_SEP) -> str:
         return spell_acronym(token, sep=sep)
 
     text = _ACRONYM_RE.sub(_sub, text)
-    return _ABBREVIATION_RE.sub(lambda m: ABBREVIATION_OVERRIDES[m.group(1)], text)
+    text = _ABBREVIATION_RE.sub(lambda m: ABBREVIATION_OVERRIDES[m.group(1)], text)
+    return _NO_NUMBER_RE.sub("number ", text)
 
 
 # ------------------------------------------------------------------

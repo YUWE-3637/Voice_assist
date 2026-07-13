@@ -123,6 +123,16 @@ def test_task2_voice_continuity() -> None:
         ["ta", "te", "te", "ml"],
     )
 
+    # Regression: a short Tamil fragment + a longer English fragment (both short)
+    # must NOT flip the Tamil text onto the English voice (the "No Objection
+    # Certificate" overlap). Native script always keeps its own voice.
+    noc = [("பிசினஸ் முகவரிக்கான", "ta"), ("No Objection Certificate", "en")]
+    check(
+        "native Tamil never voiced by English; inline English folds into Tamil",
+        plan_segment_voices(noc, mode="unified"),
+        ["ta", "ta"],
+    )
+
     check(
         "empty input -> empty plan",
         plan_segment_voices([], mode="unified"),
@@ -260,6 +270,12 @@ def test_language_keyed_normalization() -> None:
     check("English TAN said as a word", nfv("TAN", "en"), "tan")
     check("English GST still letter-spelled", nfv("GST", "en"), "jee ess tee")
     check("English OPC (newly covered) letter-spelled", nfv("OPC", "en"), "oh pee see")
+
+    # "No" is only the numbering abbreviation before a number — never in "No
+    # Objection Certificate" (which used to be voiced as "number Objection...").
+    check("No Objection Certificate keeps 'No'", nfv("A No Objection Certificate", "en"),
+          "A No Objection Certificate")
+    check("No. before a number still -> number", nfv("Door No. 63", "en"), "Door number 63")
 
     # Lexicon runs before auto-translit: GSTIN must beat GST (longest key first).
     check(
