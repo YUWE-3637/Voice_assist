@@ -585,22 +585,42 @@ with st.sidebar:
                  "language's voice (only applies in Gender-based mode).",
         )
 
-    with st.expander("Voice activity detection"):
-        vad_backend_label = st.radio(
-            "VAD engine", ["webrtcvad (light)", "silero (neural)"], key="vad_backend", horizontal=True,
-            help="webrtcvad: tiny, near-zero cost, the recommended default. silero: a small "
-                 "neural VAD, more robust in noise but loads a torch model and costs more per frame.",
+    with st.expander("Voice activity detection", expanded=True):
+        capture_mode_label = st.radio(
+            "Capture mode",
+            ["Decoupled + VAD (new)", "Simple polling / no VAD (previous version)"],
+            key="capture_mode",
+            help="Decoupled + VAD: the WebRTC callback pushes frames to a background worker that "
+                 "runs VAD + ASR off the audio path (overflow-proof), but relies on the browser's "
+                 "WebRTC media path delivering frames via the callback. Simple polling: the "
+                 "original behaviour — the main thread pulls mic frames directly and uses a plain "
+                 "energy threshold (no VAD). Use this if the new mode sits on 'Listening' without "
+                 "replying (some networks don't deliver frames to the callback).",
         )
-        vad_backend = "silero" if vad_backend_label.startswith("silero") else "webrtcvad"
-        if vad_backend == "webrtcvad":
-            vad_aggressiveness = st.slider("Aggressiveness", 0, 3, 2, 1,
-                                           help="0 = most permissive (more speech, more noise), "
-                                                "3 = most aggressive at rejecting non-speech.")
-            silero_threshold = 0.5
+        capture_mode = "simple" if capture_mode_label.startswith("Simple") else "vad"
+
+        if capture_mode == "vad":
+            vad_backend_label = st.radio(
+                "VAD engine", ["webrtcvad (light)", "silero (neural)"], key="vad_backend", horizontal=True,
+                help="webrtcvad: tiny, near-zero cost, the recommended default. silero: a small "
+                     "neural VAD, more robust in noise but loads a torch model and costs more per frame.",
+            )
+            vad_backend = "silero" if vad_backend_label.startswith("silero") else "webrtcvad"
+            if vad_backend == "webrtcvad":
+                vad_aggressiveness = st.slider("Aggressiveness", 0, 3, 2, 1,
+                                               help="0 = most permissive (more speech, more noise), "
+                                                    "3 = most aggressive at rejecting non-speech.")
+                silero_threshold = 0.5
+            else:
+                silero_threshold = st.slider("Speech probability threshold", 0.1, 0.9, 0.5, 0.05,
+                                             help="Higher = only confident speech is kept.")
+                vad_aggressiveness = 2
+            rms_threshold = 0.025  # unused in VAD mode
         else:
-            silero_threshold = st.slider("Speech probability threshold", 0.1, 0.9, 0.5, 0.05,
-                                         help="Higher = only confident speech is kept.")
-            vad_aggressiveness = 2
+            vad_backend, vad_aggressiveness, silero_threshold = "webrtcvad", 2, 0.5
+            rms_threshold = st.slider("Mic sensitivity (RMS)", 0.003, 0.08, 0.025, 0.001,
+                                      help="Energy threshold for speech (no VAD). Lower = more "
+                                           "sensitive; raise if background noise triggers it.")
         silence_timeout = st.slider("Silence to end turn (s)", 0.4, 2.5, 1.0, 0.1)
         min_speech = st.slider("Min speech to count (s)", 0.1, 1.5, 0.5, 0.1,
                                help="Ignore bursts shorter than this (rejects coughs/clicks).")
@@ -790,7 +810,10 @@ webrtc_ctx = webrtc_streamer(
     key="voice",
     mode=WebRtcMode.SENDONLY,
     audio_receiver_size=4096,
-    queued_audio_frames_callback=queued_audio_frames_callback,
+    # VAD mode feeds frames to the background worker via the callback; Simple
+    # mode leaves the callback off and the main thread polls audio_receiver
+    # directly (the previous-version behaviour).
+    queued_audio_frames_callback=(queued_audio_frames_callback if capture_mode == "vad" else None),
     # STUN is required for the browser mic to connect when the server is remote
     # (behind ngrok / a cloud GPU). For locked-down networks add a TURN server here.
     rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
@@ -961,9 +984,48 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     return text, reply, n_chunks > 0, total_audio
 
 
+def process_transcript(samples: np.ndarray, text: str, asr_sec: float = 0.0) -> bool:
+    """Language handling + LLM+TTS+UI for one transcribed utterance. Shared by
+    both capture modes. Returns False if it only asked for the language (no
+    reply this turn), True otherwise. Mic muting is handled by each loop."""
+    prelude = None
+    if not st.session_state.get("lang_locked", False):
+        from segmenter_v3 import detect_lang_scored
+        dl, conf = detect_lang_scored(text)
+        if dl != "en" and conf < LANG_CONF_THRESHOLD:
+            # Ambiguous non-English guess: record the user's turn, ask which
+            # language, and skip the LLM (stay unlocked so the next reply retries).
+            import soundfile as sf
+            in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
+            sf.write(str(in_wav), samples, TARGET_SR)
+            st.session_state.session_clips.append(("user", str(in_wav)))
+            st.session_state.history.append(("user", text))
+            with transcript_box.chat_message("user"):
+                st.markdown(text)
+            st.session_state.history.append(("assistant", LANG_ASK_TEXT))
+            with transcript_box.chat_message("assistant"):
+                st.markdown(LANG_ASK_TEXT)
+            ask_wav = lang_prompts.get("_ask")
+            if ask_wav:
+                st.session_state.session_clips.append(("assistant", ask_wav))
+                with reply_slot:
+                    components.html(speaking_html(Path(ask_wav)), height=150)
+            return False
+        detected = dl if conf >= LANG_CONF_THRESHOLD else "en"
+        st.session_state.detected_lang = detected
+        st.session_state.lang_locked = True
+        if detected != "en" and detected in LANG_SWITCH_ACK and lang_prompts.get(detected):
+            prelude = (LANG_SWITCH_ACK[detected], lang_prompts[detected])
+    run_turn(samples, text, asr_sec, prelude=prelude)
+    return True
+
+
 # ----------------------------------------------------------------------------
-# Main turn loop (runs while the stream is live). ASR now happens in the
-# background worker; here we only consume finished transcripts and do LLM+TTS+UI.
+# Main turn loop (runs while the stream is live). Two capture modes:
+#  - "vad":    trivial WebRTC callback -> ring buffer -> background VAD+ASR
+#              worker -> results queue (overflow-proof, ASR off the audio path).
+#  - "simple": the previous version — the main thread polls audio_receiver
+#              directly, uses a plain energy threshold (no VAD), ASR inline.
 # ----------------------------------------------------------------------------
 
 if webrtc_ctx.state.playing:
@@ -993,76 +1055,111 @@ if webrtc_ctx.state.playing:
     status.caption("🎧 Listening…")
     viz_slot.markdown(bars_html(None), unsafe_allow_html=True)
 
-    while True:
-        if not webrtc_ctx.state.playing:
-            break
-        try:
-            samples, text, asr_sec = capture_state.results.get(timeout=1)
-        except queue.Empty:
-            # Idle: keep the status fresh and refresh the resource panel,
-            # throttled to the monitor interval so sampling stays cheap.
-            status.caption("🎧 Listening…")
-            if time.time() - st.session_state.get("_mon_last", 0.0) >= resmon.interval:
-                st.session_state._mon_last = time.time()
+    if capture_mode == "vad":
+        # ---- Decoupled + VAD: consume transcripts produced by the worker ----
+        while True:
+            if not webrtc_ctx.state.playing:
+                break
+            try:
+                samples, text, asr_sec = capture_state.results.get(timeout=1)
+            except queue.Empty:
+                status.caption("🎧 Listening…")
+                if time.time() - st.session_state.get("_mon_last", 0.0) >= resmon.interval:
+                    st.session_state._mon_last = time.time()
+                    refresh_monitor()
+                continue
+            except Exception:
+                continue
+
+            # Mute the mic (drop frames) for the reply so TTS isn't heard back.
+            status.caption("💭 Thinking…")
+            viz_slot.empty()
+            capture_state.paused.set()
+            try:
+                process_transcript(samples, text, asr_sec)
+            finally:
                 refresh_monitor()
-            continue
-        except Exception:
-            continue
-
-        # A complete utterance was transcribed off the audio path. Mute the mic
-        # (drop frames) for the duration of the reply so TTS isn't heard back,
-        # then run LLM+TTS+UI on the main thread.
-        status.caption("💭 Thinking…")
-        viz_slot.empty()
-        capture_state.paused.set()
-
-        # Language handling (Auto mode): on the FIRST reply, detect the caller's
-        # language and either switch to it (one-line ack, not a re-intro) or, if
-        # detection is low-confidence, ask which language they prefer. Reuses
-        # segmenter_v3's script/hint detector — no duplicate logic.
-        prelude = None
-        if not st.session_state.get("lang_locked", False):
-            from segmenter_v3 import detect_lang_scored
-            dl, conf = detect_lang_scored(text)
-            if dl != "en" and conf < LANG_CONF_THRESHOLD:
-                # Ambiguous non-English guess: ask, record the user's turn, and
-                # skip the LLM this turn (stay unlocked so the next reply retries).
-                import soundfile as sf
-                in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
-                sf.write(str(in_wav), samples, TARGET_SR)
-                st.session_state.session_clips.append(("user", str(in_wav)))
-                st.session_state.history.append(("user", text))
-                with transcript_box.chat_message("user"):
-                    st.markdown(text)
-                ask_wav = lang_prompts.get("_ask")
-                st.session_state.history.append(("assistant", LANG_ASK_TEXT))
-                with transcript_box.chat_message("assistant"):
-                    st.markdown(LANG_ASK_TEXT)
-                if ask_wav:
-                    st.session_state.session_clips.append(("assistant", ask_wav))
-                    with reply_slot:
-                        components.html(speaking_html(Path(ask_wav)), height=150)
                 time.sleep(0.3)
                 capture_state.ring.clear()
                 capture_state.paused.clear()
-                status.caption("🎧 Listening…")
-                continue
-            detected = dl if conf >= LANG_CONF_THRESHOLD else "en"
-            st.session_state.detected_lang = detected
-            st.session_state.lang_locked = True
-            if detected != "en" and detected in LANG_SWITCH_ACK and lang_prompts.get(detected):
-                prelude = (LANG_SWITCH_ACK[detected], lang_prompts[detected])
+            status.caption("🎧 Listening…")
 
-        try:
-            run_turn(samples, text, asr_sec, prelude=prelude)
-        finally:
-            refresh_monitor()  # this turn's stage timings + load
-            # Settle briefly (echo-cancellation handles residual reply audio),
-            # discard anything captured while muted, then resume listening.
-            time.sleep(0.3)
-            capture_state.ring.clear()
-            capture_state.paused.clear()
-        status.caption("🎧 Listening…")
+    else:
+        # ---- Simple polling / no VAD: previous-version behaviour ----
+        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=TARGET_SR)
+        buf: list[np.ndarray] = []
+        speech_started = False
+        last_voice = time.time()
+        speech_start_ts = 0.0
+        cooldown_until = time.time() + 0.5
+        while True:
+            if not webrtc_ctx.state.playing:
+                break
+            try:
+                frames = webrtc_ctx.audio_receiver.get_frames(timeout=1)
+            except queue.Empty:
+                if time.time() >= cooldown_until:
+                    status.caption("🎧 Listening…")
+                if time.time() - st.session_state.get("_mon_last", 0.0) >= resmon.interval:
+                    st.session_state._mon_last = time.time()
+                    refresh_monitor()
+                continue
+            except Exception:
+                continue
+
+            now = time.time()
+            if now < cooldown_until:  # ignore mic right after a reply (echo settle)
+                buf, speech_started = [], False
+                status.caption("🔊 Speaking…")
+                continue
+
+            batch: list[np.ndarray] = []
+            for frame in frames:
+                out = resampler.resample(frame)
+                for rf in (out if isinstance(out, list) else [out]):
+                    if rf is None:
+                        continue
+                    s = rf.to_ndarray().flatten().astype(np.float32) / 32768.0
+                    if s.size == 0:
+                        continue
+                    batch.append(s)
+                    if float(np.sqrt(np.mean(s ** 2))) >= rms_threshold:  # energy VAD
+                        if not speech_started:
+                            speech_started, speech_start_ts = True, now
+                        last_voice = now
+                    if speech_started:
+                        buf.append(s)
+
+            if batch:
+                chunk = np.concatenate(batch)
+                viz_slot.markdown(bars_html(chunk, color="#37d67a" if speech_started else "#3a4a6b"),
+                                  unsafe_allow_html=True)
+                status.caption("🗣️ Recording…" if speech_started else "🎧 Listening…")
+
+            if speech_started:
+                hit_cap = (now - speech_start_ts) >= max_utterance
+                if ((now - speech_start_ts) >= min_speech and (now - last_voice) >= silence_timeout) or hit_cap:
+                    utterance = np.concatenate(buf) if buf else np.zeros(0, dtype=np.float32)
+                    buf, speech_started = [], False
+                    if utterance.size > TARGET_SR * min_speech:
+                        status.caption("📝 Transcribing & thinking…")
+                        viz_slot.empty()
+                        t0 = time.perf_counter()
+                        text = _asr_fn(utterance)
+                        asr_sec = time.perf_counter() - t0
+                        if text.strip():
+                            process_transcript(utterance, text, asr_sec)
+                        refresh_monitor()
+                        # drain backlog accumulated during synthesis, settle
+                        end = time.time() + 0.5
+                        while time.time() < end:
+                            try:
+                                webrtc_ctx.audio_receiver.get_frames(timeout=0.05)
+                            except Exception:
+                                break
+                        cooldown_until = time.time() + 1.2
+                        last_voice = time.time()
+                        status.caption("🎧 Listening…")
 
     # Stream ended (STOP clicked) — persist the whole session's audio + transcript
     # (greeting + every user utterance + every reply chunk, in order) in one go.
