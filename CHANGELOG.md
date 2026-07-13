@@ -3,6 +3,92 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-13 — branch `fix/webrtc-pipeline-and-intro`
+
+Live-testing round. A baseline session (`pipeline_outputs/sessions/20260713_064233`,
+audited in that folder's `BASELINE_AUDIT.md`) exposed a chain of issues; fixed in
+phases + four independent tasks, each its own commit.
+
+### Phase 2 — CPU+GPU resource monitor
+- **Files:** `resource_monitor.py` (new), `pipeline.py`, `live_assistant.py`
+- Cheap `ResourceMonitor` (psutil CPU/RAM + nvidia-ml-py GPU util/VRAM/temp,
+  handle reused) + `StageTimer` (ASR/LLM/TTS). CLI `--monitor-interval N`;
+  Streamlit sidebar panel with per-turn timings. Deps: `nvidia-ml-py`, `psutil`.
+
+### Phase 3 — decouple ASR from the WebRTC frame path (+ Simple-mode toggle)
+- **Files:** `audio_capture.py` (new), `live_assistant.py`
+- Root cause of the baseline corruption: ASR+LLM+TTS ran inline in the frame
+  loop, so `get_frames()` wasn't called for ~10-20s/turn, the receiver queue
+  overflowed and `drain_receiver()` discarded the backlog — clipping the start
+  of each utterance (empty/wrong-language transcripts). New pipeline: trivial
+  WebRTC callback → bounded `RingBuffer` (drop-oldest, **counted**) → background
+  `CaptureWorker` (webrtcvad default / silero optional endpointing, pre-roll,
+  ASR off the audio path, logs real-time factor). Mic paused during greeting/TTS.
+- **Capture-mode toggle:** live testing showed some networks don't deliver frames
+  to the callback (sits on "Listening"). Added "Simple polling / no VAD
+  (previous version)" — the main thread polls `audio_receiver` with an energy
+  threshold, ASR inline — confirmed working. Deps: `webrtcvad`, `silero-vad`.
+
+### Phase 4 — Zolvit intro + auto language switch
+- **Files:** `live_assistant.py`
+- Removed the fake human name; introduces as the Zolvit Assistant. First reply
+  auto-detects language (`detect_lang_scored`, reused) → one-line spoken
+  switch-ack in that language (not a re-intro) → continues; low-confidence →
+  asks which language.
+
+### Fix — user voice fast-forwarded in saved session audio
+- **Files:** `live_assistant.py` (`merge_wavs`)
+- Mic clips (16 kHz) and TTS clips (44.1 kHz) were concatenated without
+  resampling and written at the last clip's rate, so the user's voice played
+  ~2.76× too fast in the saved log. Now resamples every clip to the common
+  (max) rate first.
+
+### Task 1 — ASR session language lock (no Hindi/Urdu/Tamil drift)
+- **Files:** `asr_engine.py`, `live_assistant.py`, `pipeline.py`
+- `SERVED_LANGUAGES={en,hi,ta,te,kn,ml}` (excludes Urdu) as the single candidate
+  set in BOTH paths (the CLI previously allowed all 17 speakers.json langs —
+  the source of Punjabi/Urdu drift). Detect the language once from an early
+  confident (>=0.5), long-enough (>=1s) utterance, then pass it explicitly every
+  turn (no re-detect); prefer the lock on short/low-confidence clips; never fall
+  through to Whisper's unconstrained set. Logs detected/confidence/lock per call.
+
+### Task 2 — Tamil male/female voices (registry bug) + gender audit
+- **Files:** `speakers.json`, `code_switch_tts_v3.py`, `live_assistant.py`
+- Indic Parler-TTS has no named male Tamil speaker (Jaya and Kavitha are both
+  female), but the registry mapped `ta.male=Jaya`, so the toggle switched between
+  two female voices. `ta.male` is now a DESCRIPTION-based male voice (kept stable
+  by the pinned generation seed); `ta.female` stays Kavitha. Registry iterators
+  skip the new `_note` metadata key. Audit: other languages' labels are
+  consistent by name (the model card states no genders). Verified: female 192 Hz
+  vs male 81 Hz, male byte-identical across runs.
+
+### Task 3 — "AI" pronounced as a word ("ayee")
+- **Files:** `live_assistant.py`, `pronunciation_lexicon.json`,
+  `gen_pronunciation_data.py`, `tts_normalize_v3.py`, `tests_multilang.py`
+- Copy now says "automated assistant" (avoids the acronym) — primary fix. Added
+  `AI` as say-as-letters per language (+ to the generator). New
+  `warn_uncovered_acronyms()` coverage guard scans `\b[A-Z]{2,}\b` before TTS and
+  warns for any acronym not curated for the active language, so future copy is
+  caught in logs, not by ear.
+
+### Task 4 — never capture IDs by voice; upload-link flow
+- **Files:** `service_documents.json` (new), `document_delivery.py` (new),
+  `live_assistant.py`
+- Whisper mis-hears spelled IDs (a wrong PAN = rejected filing). The agent now
+  explains which documents a service needs (from the VERIFIED
+  `service_documents.json`, never model memory), reads them back, and sends a
+  link to UPLOAD them via `send_document_link(phone, service)` (interface stub;
+  channel undecided; phone never captured by voice). It is forbidden to ask for
+  PAN/GST/Aadhaar/ID/email/phone by voice; unknown service → expert handoff.
+  Control markers `[SEND_LINK:<key>]`/`[ESCALATE]` are stripped from speech and
+  fire the action. Verified: FSSAI query returns the exact verified doc list + a
+  link-send, with no ID asked by voice.
+
+### Note — dependency caveat (uv + fairseq)
+Each `uv add` re-pulls the broken `fairseq==0.12.2` as a transitive dep; the
+working `fairseq-fixed==0.12.3.1` must be reinstalled into the venv afterward
+(`uv.lock` still references 0.12.2 — a `uv sync` re-breaks it).
+
 ## 2026-07-10 (part 4)
 
 ### Fix: speaker voice drifts between streamed sentences (Parler sampling)
