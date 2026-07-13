@@ -91,9 +91,9 @@ def named_speaker_options() -> list[str]:
 # parameterized separately (auto-mirror vs a forced target language) so the
 # "Reply language" setting can actually change behaviour.
 DOC_AGENT_BASE_PROMPT = (
-    "You are the Zolvit Assistant, an AI assistant (not a human) at Zolvit, a firm that "
+    "You are the Zolvit Assistant, an automated assistant (not a human) at Zolvit, a firm that "
     "handles a range of business and legal services in India. If anyone asks, say plainly "
-    "that you are an AI assistant. Your ONLY job is to collect the documents and details "
+    "that you are an automated assistant. Your ONLY job is to collect the documents and details "
     "needed for the service the customer wants — you are not giving legal advice. "
     "{service_task} Ask for ONE document or detail at a time, confirm each item as they "
     "give it, and tell them what is still pending. This is a voice conversation and "
@@ -219,9 +219,10 @@ SERVICE_LABEL_TO_KEY = {v["label"]: k for k, v in SERVICES.items()}
 
 def greeting_text_for(service_key: str) -> str:
     """The one-time spoken greeting, tailored to the selected service. Short and
-    warm, and it makes clear this is an AI assistant rather than a person."""
+    warm, and it makes clear this is an automated assistant rather than a person.
+    Uses "automated assistant" (not "AI") so TTS never has to spell the acronym."""
     svc = SERVICES.get(service_key, SERVICES[DEFAULT_SERVICE])
-    return f"Hi! I'm the Zolvit Assistant, an AI here to help you. {svc['greeting_role']} {svc['greeting_ask']}"
+    return f"Hi! I'm the Zolvit Assistant, an automated assistant here to help you. {svc['greeting_role']} {svc['greeting_ask']}"
 
 
 def _language_rule(target_lang: str | None) -> str:

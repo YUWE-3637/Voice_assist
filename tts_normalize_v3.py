@@ -428,6 +428,33 @@ def validate_normalized(text: str, lang: str) -> list[str]:
     return residuals
 
 
+def warn_uncovered_acronyms(text: str, lang: str) -> list[str]:
+    """Log a warning for any uppercase acronym in `text` that has no curated
+    pronunciation for `lang`.
+
+    Rationale: an acronym not in the lexicon falls through to a generic
+    letter-spell or, worse, is voiced as a word (e.g. "AI" -> "ayee"). This
+    guard surfaces such gaps in the LOGS the moment new copy introduces an
+    unknown acronym, instead of them being discovered by ear in production.
+    "Covered" = present in this language's pronunciation lexicon, or in the
+    English acronym/passthrough overrides. Returns the list of uncovered tokens.
+    """
+    lex = {k.upper() for k in _lexicon_for(lang)}
+    uncovered = []
+    for m in re.finditer(r"\b[A-Z]{2,}\b", text):
+        tok = m.group(0)
+        if tok in lex or tok in ACRONYM_OVERRIDES or tok in ACRONYM_PASSTHROUGH:
+            continue
+        uncovered.append(tok)
+    if uncovered:
+        log.warning(
+            "TTS acronym-coverage: %r not in the %s pronunciation lexicon — it "
+            "will be rough letter-spelled; add a curated entry. text=%r",
+            sorted(set(uncovered)), lang, text[:120],
+        )
+    return uncovered
+
+
 def normalize_for_voice(text: str, lang: str) -> str:
     """Full per-segment normalization keyed on the segment's VOICE language.
 
@@ -444,6 +471,9 @@ def normalize_for_voice(text: str, lang: str) -> str:
     so they are not repeated here.
     """
     text = strip_unsupported(text)
+    # Coverage guard: warn (don't fail) on any acronym without a curated
+    # pronunciation for this voice language, before it's spelled/synthesized.
+    warn_uncovered_acronyms(text, lang)
     if lang in INDIC_TTS_LANGS:
         text = apply_pronunciation_lexicon(text, lang)
         text = transliterate_latin(text, lang)

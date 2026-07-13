@@ -162,7 +162,8 @@ DIGITS = {
 # --------------------------------------------------------------------------
 LETTER_ACR = ["GST","GSTIN","DSC","TDS","ITR","LLP","ROC","MCA","MSME","AOA","MOA",
               "NOC","IEC","ESI","PF","HUF","FSSAI","UPI","EMI","NRI","TCS","CIN",
-              "OTP","KYC","IFSC","RBI","SMS","IRDAI","OPC","DGFT","TM","IP","NGO"]
+              "OTP","KYC","IFSC","RBI","SMS","IRDAI","OPC","DGFT","TM","IP","NGO",
+              "AI"]  # say-as-letters so TTS never voices "AI" as the word "ayee"
 # Word-type acronyms: explicit per-SCRIPT native forms (the English /æ/ etc. is
 # written differently per script — Tamil பான் vs Hindi पैन — so a single phonetic
 # can't serve all). Tamil is taken from the audited existing lexicon below.

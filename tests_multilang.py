@@ -142,6 +142,8 @@ def test_task3_speaker_index() -> None:
     name_index: dict[str, dict] = {}
     for _lang, genders in registry.items():
         for _gender, entry in genders.items():
+            if not isinstance(entry, dict) or "name" not in entry:
+                continue  # skip metadata keys like "_note"
             name_index.setdefault(entry["name"], entry)
 
     # A few known speakers from the model card must be resolvable by name.
@@ -339,6 +341,15 @@ def test_all_language_pronunciation_data() -> None:
         out = nfv("GST registration DSC document", lang)
         has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in out)
         check(f"{lang}: no bare Latin", has_latin, False)
+
+    # "AI" is said as letters (A-I), never the word "ayee". Covered per language.
+    check("English AI -> letters", nfv("AI", "en"), "ay eye")
+    check("Tamil AI -> letters", nfv("AI", "ta"), "ஏ ஐ")
+    # Acronym-coverage guard: flags an unknown acronym, passes covered ones.
+    check("coverage guard flags unknown XYZ",
+          tts_normalize.warn_uncovered_acronyms("Send your XYZ now", "en"), ["XYZ"])
+    check("coverage guard clears covered GST/AI/PAN",
+          tts_normalize.warn_uncovered_acronyms("GST AI PAN", "en"), [])
 
     # Gap-driven loanwords (identity/proof/passport/voter/mobile/photo/driving/
     # licence/signature) found in a real logged conversation with no curated

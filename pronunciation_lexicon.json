@@ -170,6 +170,10 @@
     "AADHAR": {
       "say": "word",
       "text": "आधार"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
     }
   },
   "mr": {
@@ -2114,6 +2118,10 @@
     "AADHAR": {
       "say": "word",
       "text": "ஆதார்"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ஏ ஐ"
     }
   },
   "te": {
@@ -2276,6 +2284,10 @@
     "AADHAR": {
       "say": "word",
       "text": "ఆధార్"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ఏ ఐ"
     }
   },
   "kn": {
@@ -2438,6 +2450,10 @@
     "AADHAR": {
       "say": "word",
       "text": "ಆಧಾರ್"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ಎ ಐ"
     }
   },
   "ml": {
@@ -2600,6 +2616,10 @@
     "AADHAR": {
       "say": "word",
       "text": "ആധാർ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ഏ ഐ"
     }
   },
   "en": {
@@ -2763,6 +2783,10 @@
     "NGO": {
       "say": "letters",
       "text": "en jee oh"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ay eye"
     }
   }
 }
