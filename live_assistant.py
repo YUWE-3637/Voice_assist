@@ -334,19 +334,39 @@ def load_resource_monitor() -> ResourceMonitor:
 
 
 def merge_wavs(paths: list[Path], gap_s: float = 0.2, out_path: Path | None = None) -> Path | None:
+    """Concatenate clips (with a small silence gap) into one wav.
+
+    Clips can have DIFFERENT sample rates — mic utterances are captured at 16 kHz
+    while Parler-TTS replies are 44.1 kHz. They must be resampled to one common
+    rate before concatenation; writing 16 kHz samples into a 44.1 kHz file (the
+    old bug) played the user's voice back ~2.76x too fast. We upsample every clip
+    to the highest rate present so nothing is degraded.
+    """
     import soundfile as sf
     if not paths:
         return None
-    blocks: list = []
-    sr = None
+    # First pass: read every clip (mono) and find the common (max) sample rate.
+    clips: list[tuple[np.ndarray, int]] = []
+    target_sr = 0
     for p in paths:
         audio, sr = sf.read(str(p), dtype="float32")
+        if audio.ndim > 1:  # collapse any stereo to mono
+            audio = audio.mean(axis=1)
+        clips.append((audio, sr))
+        target_sr = max(target_sr, sr)
+
+    blocks: list[np.ndarray] = []
+    gap = np.zeros(int(target_sr * gap_s), dtype="float32")
+    for audio, sr in clips:
+        if sr != target_sr:
+            import librosa
+            audio = librosa.resample(audio, orig_sr=sr, target_sr=target_sr).astype("float32")
         blocks.append(audio)
-        blocks.append(np.zeros(int(sr * gap_s), dtype="float32"))
+        blocks.append(gap)
     merged = np.concatenate(blocks[:-1]) if len(blocks) > 1 else blocks[0]
     out = out_path or (OUTPUT_DIR / f"reply_{int(time.time())}.wav")
     out.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(out), merged, sr)
+    sf.write(str(out), merged, target_sr)
     return out
 
 
