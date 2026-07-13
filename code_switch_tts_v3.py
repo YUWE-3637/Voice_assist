@@ -170,18 +170,22 @@ def plan_segment_voices(
 
     shorts = [_is_short_segment(text) for text, _lang in segments]
 
-    # Dominant language: primarily by segment count, char count as tiebreaker,
-    # so one long acronym-expanded English fragment can't outweigh several
-    # native-language words. Used only when a short fragment has no substantial
-    # neighbour at all.
+    # Dominant language, preferring an INDIC language when the reply mixes Indic
+    # + English: native-script text must never be voiced by the English speaker
+    # (it comes out as gibberish), and a mixed reply is overwhelmingly the Indic
+    # one. Only used when a short English fragment has no substantial neighbour.
     seg_counts: dict[str, int] = {}
     char_totals: dict[str, int] = {}
     for text, lang in segments:
         seg_counts[lang] = seg_counts.get(lang, 0) + 1
         char_totals[lang] = char_totals.get(lang, 0) + len(text)
-    dominant_lang = max(
-        seg_counts, key=lambda l: (seg_counts[l], char_totals[l])
-    ) if seg_counts else fallback_lang
+    indic_counts = {l: c for l, c in seg_counts.items() if l != FALLBACK_LANG}
+    if indic_counts:
+        dominant_lang = max(indic_counts, key=lambda l: (indic_counts[l], char_totals[l]))
+    elif seg_counts:
+        dominant_lang = max(seg_counts, key=lambda l: (seg_counts[l], char_totals[l]))
+    else:
+        dominant_lang = fallback_lang
 
     n = len(segments)
     voices: list[str] = []
@@ -189,8 +193,15 @@ def plan_segment_voices(
         if not shorts[i]:
             voices.append(lang)
             continue
-        # Short fragment: scan outward for the nearest substantial neighbour,
-        # preferring the previous segment at each distance.
+        # An Indic short fragment ALWAYS keeps its own language — native script
+        # spoken by the English voice is gibberish (this was the "Tamil words
+        # voiced by the English speaker" overlap). Only English fragments borrow.
+        if lang != FALLBACK_LANG:
+            voices.append(lang)
+            continue
+        # Short English fragment: fold into the nearest substantial neighbour,
+        # else the (Indic-preferring) dominant language, so inline English is
+        # spoken by the surrounding voice instead of switching speakers.
         borrowed = None
         for d in range(1, n):
             prev_i, next_i = i - d, i + d
