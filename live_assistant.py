@@ -89,12 +89,13 @@ def named_speaker_options() -> list[str]:
 # parameterized separately (auto-mirror vs a forced target language) so the
 # "Reply language" setting can actually change behaviour.
 DOC_AGENT_BASE_PROMPT = (
-    "You are a document collection agent at Vakilsearch, a firm that handles a range "
-    "of business and legal services in India. Your ONLY job is to collect the documents "
-    "and details needed for the service the customer wants — you are not giving legal "
-    "advice. {service_task} Ask for ONE document or detail at a time, confirm each item "
-    "as they give it, and tell them what is still pending. This is a voice conversation "
-    "and synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, about 12-18 words "
+    "You are the Zolvit Assistant, an AI assistant (not a human) at Zolvit, a firm that "
+    "handles a range of business and legal services in India. If anyone asks, say plainly "
+    "that you are an AI assistant. Your ONLY job is to collect the documents and details "
+    "needed for the service the customer wants — you are not giving legal advice. "
+    "{service_task} Ask for ONE document or detail at a time, confirm each item as they "
+    "give it, and tell them what is still pending. This is a voice conversation and "
+    "synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, about 12-18 words "
     "maximum, asking for exactly one item. Never list everything at once or add "
     "greetings/filler — just the next single question. Input is from speech-to-text and "
     "may have errors, so interpret common Indian tax and legal terms sensibly. Be warm, "
@@ -215,9 +216,10 @@ SERVICE_LABEL_TO_KEY = {v["label"]: k for k, v in SERVICES.items()}
 
 
 def greeting_text_for(service_key: str) -> str:
-    """The one-time spoken greeting, tailored to the selected service."""
+    """The one-time spoken greeting, tailored to the selected service. Short and
+    warm, and it makes clear this is an AI assistant rather than a person."""
     svc = SERVICES.get(service_key, SERVICES[DEFAULT_SERVICE])
-    return f"Hi, this is Rohit Sharma from Vakilsearch. {svc['greeting_role']} {svc['greeting_ask']}"
+    return f"Hi! I'm the Zolvit Assistant, an AI here to help you. {svc['greeting_role']} {svc['greeting_ask']}"
 
 
 def _language_rule(target_lang: str | None) -> str:
@@ -314,6 +316,46 @@ def load_fillers(gender: str) -> dict:
             out[lang] = str(w)
         except Exception:
             pass
+    return out
+
+
+# One-line spoken acknowledgement when the assistant detects the caller's
+# language and switches to it — NOT a re-read of the full intro. Keyed by lang;
+# English needs none (the greeting is already English).
+LANG_SWITCH_ACK = {
+    "hi": "ठीक है, मैं हिंदी में आगे बढ़ता हूँ।",
+    "ta": "சரி, தமிழில் தொடர்கிறேன்.",
+    "te": "సరే, తెలుగులో కొనసాగుతాను.",
+    "kn": "ಸರಿ, ಕನ್ನಡದಲ್ಲಿ ಮುಂದುವರಿಯುತ್ತೇನೆ.",
+    "ml": "ശരി, ഞാൻ മലയാളത്തിൽ തുടരുന്നു.",
+}
+# Fallback prompt, spoken only when the caller's language can't be detected
+# confidently from their first reply.
+LANG_ASK_TEXT = "Sorry, I couldn't tell your language. Which would you prefer — English, Hindi, Tamil, Telugu, Kannada, or Malayalam?"
+# Confidence floor for acting on the detected language; native-script detection
+# scores 1.0, romanized hints score lower. Below this for a non-English guess we
+# ask instead of switching blindly.
+LANG_CONF_THRESHOLD = 0.5
+
+
+@st.cache_resource(show_spinner="Caching language-switch audio…")
+def load_lang_prompts(gender: str) -> dict:
+    """Pre-synthesize the per-language switch acks + the 'which language?' ask,
+    so the switch adds no synthesis latency mid-conversation."""
+    engine = load_tts()
+    engine.gender = gender
+    out: dict[str, str] = {}
+    for i, (lang, txt) in enumerate(LANG_SWITCH_ACK.items(), start=9300):
+        try:
+            w, _, _ = engine.synthesize(txt, index=i)
+            out[lang] = str(w)
+        except Exception:
+            pass
+    try:
+        w, _, _ = engine.synthesize(LANG_ASK_TEXT, index=9399)
+        out["_ask"] = str(w)
+    except Exception:
+        pass
     return out
 
 
@@ -637,6 +679,7 @@ tts.gender = gender
 tts.speaker_name = speaker_name
 tts.code_switch_voice_mode = code_switch_voice_mode
 fillers = load_fillers(gender)
+lang_prompts = load_lang_prompts(gender)
 greeting_text = greeting_text_for(service)
 greeting_wav = load_greeting(gender, greeting_text)
 transliterator = get_transliterator() if use_transliteration else None
@@ -777,11 +820,15 @@ CHUNK_SLOTS = [st.empty() for _ in range(8)]
 # Turn processing
 # ----------------------------------------------------------------------------
 
-def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0):
+def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
+             prelude: tuple[str, str] | None = None):
     """LLM (stream) -> local TTS for one ALREADY-TRANSCRIBED utterance.
 
     ASR now runs in the background capture worker (off the audio path), so this
-    receives the transcript directly. Returns (user, reply, produced_audio, dur).
+    receives the transcript directly. `prelude` is an optional (text, wav) canned
+    line (e.g. a language-switch acknowledgement) played right after the user's
+    turn is shown and before the generated reply. Returns (user, reply,
+    produced_audio, dur).
     """
     import soundfile as sf
     in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
@@ -796,6 +843,19 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0):
     st.session_state.history.append(("user", text))
     with transcript_box.chat_message("user"):
         st.markdown(text)
+
+    # Optional one-line prelude (e.g. "I'll continue in Tamil"), spoken before
+    # the real reply — never a re-read of the intro.
+    if prelude is not None:
+        ptext, pwav = prelude
+        st.session_state.history.append(("assistant", ptext))
+        llm.history.append({"role": "assistant", "content": ptext})  # seed context
+        with transcript_box.chat_message("assistant"):
+            st.markdown(ptext)
+        if pwav:
+            st.session_state.session_clips.append(("assistant", pwav))
+            with reply_slot:
+                components.html(speaking_html(Path(pwav)), height=150)
 
     # Bridge A (pre-LLM): clean romanized/mixed-script speech into native script
     # before the LLM sees it — also makes the LANGUAGE RULE's language-mirroring
@@ -912,6 +972,10 @@ if webrtc_ctx.state.playing:
     if not st.session_state.greeted:
         st.session_state.greeted = True
         st.session_state.session_id = time.strftime("%Y%m%d_%H%M%S")
+        # Language is auto-detected from the caller's FIRST reply (see below),
+        # then locked for the rest of the session.
+        st.session_state.lang_locked = target_lang is not None  # pinned = already decided
+        st.session_state.detected_lang = target_lang
         st.session_state.session_clips = [("assistant", greeting_wav)]
         st.session_state.history.append(("assistant", greeting_text))
         llm.history.append({"role": "assistant", "content": greeting_text})  # seed context
@@ -951,8 +1015,46 @@ if webrtc_ctx.state.playing:
         status.caption("💭 Thinking…")
         viz_slot.empty()
         capture_state.paused.set()
+
+        # Language handling (Auto mode): on the FIRST reply, detect the caller's
+        # language and either switch to it (one-line ack, not a re-intro) or, if
+        # detection is low-confidence, ask which language they prefer. Reuses
+        # segmenter_v3's script/hint detector — no duplicate logic.
+        prelude = None
+        if not st.session_state.get("lang_locked", False):
+            from segmenter_v3 import detect_lang_scored
+            dl, conf = detect_lang_scored(text)
+            if dl != "en" and conf < LANG_CONF_THRESHOLD:
+                # Ambiguous non-English guess: ask, record the user's turn, and
+                # skip the LLM this turn (stay unlocked so the next reply retries).
+                import soundfile as sf
+                in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
+                sf.write(str(in_wav), samples, TARGET_SR)
+                st.session_state.session_clips.append(("user", str(in_wav)))
+                st.session_state.history.append(("user", text))
+                with transcript_box.chat_message("user"):
+                    st.markdown(text)
+                ask_wav = lang_prompts.get("_ask")
+                st.session_state.history.append(("assistant", LANG_ASK_TEXT))
+                with transcript_box.chat_message("assistant"):
+                    st.markdown(LANG_ASK_TEXT)
+                if ask_wav:
+                    st.session_state.session_clips.append(("assistant", ask_wav))
+                    with reply_slot:
+                        components.html(speaking_html(Path(ask_wav)), height=150)
+                time.sleep(0.3)
+                capture_state.ring.clear()
+                capture_state.paused.clear()
+                status.caption("🎧 Listening…")
+                continue
+            detected = dl if conf >= LANG_CONF_THRESHOLD else "en"
+            st.session_state.detected_lang = detected
+            st.session_state.lang_locked = True
+            if detected != "en" and detected in LANG_SWITCH_ACK and lang_prompts.get(detected):
+                prelude = (LANG_SWITCH_ACK[detected], lang_prompts[detected])
+
         try:
-            run_turn(samples, text, asr_sec)
+            run_turn(samples, text, asr_sec, prelude=prelude)
         finally:
             refresh_monitor()  # this turn's stage timings + load
             # Settle briefly (echo-cancellation handles residual reply audio),
