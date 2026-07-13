@@ -1,0 +1,80 @@
+{
+  "_note": "Verified source of truth for the documents each service requires. The assistant reads document lists from THIS file only — never from model memory. Keyed by the same service keys as live_assistant.py's SERVICES. 'auto' is a detect mode, not a service, so it has no document list.",
+  "company": {
+    "display": "company registration",
+    "documents": [
+      "PAN card of each director or partner",
+      "Aadhaar card of each director or partner",
+      "a passport-size photo of each director or partner",
+      "identity proof — passport, voter ID, or driving licence",
+      "address proof — a bank statement or utility bill not older than two months",
+      "registered office address proof",
+      "a No Objection Certificate from the office owner"
+    ]
+  },
+  "gst": {
+    "display": "G S T registration",
+    "documents": [
+      "PAN card of the applicant",
+      "Aadhaar card of the applicant",
+      "a passport-size photo",
+      "proof of business — the incorporation certificate or partnership deed",
+      "address proof of the place of business — an electricity bill or rent agreement",
+      "a No Objection Certificate for the business address",
+      "a bank statement or a cancelled cheque"
+    ]
+  },
+  "itr": {
+    "display": "income tax filing",
+    "documents": [
+      "PAN card",
+      "Aadhaar card",
+      "Form sixteen or your salary slips",
+      "bank account statements",
+      "interest certificates",
+      "proof of tax-saving investments — eighty C, insurance, or home loan interest"
+    ]
+  },
+  "trademark": {
+    "display": "trademark registration",
+    "documents": [
+      "PAN card of the applicant",
+      "identity and address proof of the applicant",
+      "the brand name or logo to be registered",
+      "a clear image of the logo",
+      "proof of business",
+      "a signed authorisation form, the T M forty eight"
+    ]
+  },
+  "msme": {
+    "display": "M S M E, or Udyam, registration",
+    "documents": [
+      "Aadhaar card of the owner",
+      "PAN card of the owner",
+      "business address proof",
+      "bank account details",
+      "details of the enterprise — its name, type, and start date"
+    ]
+  },
+  "license": {
+    "display": "licence, such as F S S A I",
+    "documents": [
+      "PAN card of the applicant",
+      "Aadhaar card of the applicant",
+      "a passport-size photo",
+      "business address proof",
+      "proof of business constitution",
+      "for a food licence — the F S S A I declaration and a list of food products"
+    ]
+  },
+  "deed": {
+    "display": "property or legal deed",
+    "documents": [
+      "identity proof of all parties",
+      "PAN card of all parties",
+      "Aadhaar card of all parties",
+      "the property documents",
+      "details of the property or assets and the beneficiaries"
+    ]
+  }
+}

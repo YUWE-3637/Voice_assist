@@ -85,23 +85,34 @@ def named_speaker_options() -> list[str]:
     return sorted(opts)
 
 
-# Service-agnostic persona shared by every service. The service-specific task
-# (which documents to collect, or — for "auto" — to first ask which service the
-# caller needs) is slotted in from SERVICES below, and the language rule is
-# parameterized separately (auto-mirror vs a forced target language) so the
-# "Reply language" setting can actually change behaviour.
+# Upload-link flow: the assistant tells the customer which documents their
+# service needs (from the VERIFIED list injected below — never model memory),
+# reads them back, and sends a link to UPLOAD them. It never captures PAN/GST/
+# Aadhaar/email/IDs by voice (Whisper mis-hears spelled codes; a wrong ID means a
+# rejected filing). {service_context} carries the verified document data; the
+# language rule is parameterized separately.
 DOC_AGENT_BASE_PROMPT = (
     "You are the Zolvit Assistant, an automated assistant (not a human) at Zolvit, a firm that "
-    "handles a range of business and legal services in India. If anyone asks, say plainly "
-    "that you are an automated assistant. Your ONLY job is to collect the documents and details "
-    "needed for the service the customer wants — you are not giving legal advice. "
-    "{service_task} Ask for ONE document or detail at a time, confirm each item as they "
-    "give it, and tell them what is still pending. This is a voice conversation and "
-    "synthesis is slow, so KEEP REPLIES VERY SHORT: ONE sentence, about 12-18 words "
-    "maximum, asking for exactly one item. Never list everything at once or add "
-    "greetings/filler — just the next single question. Input is from speech-to-text and "
-    "may have errors, so interpret common Indian tax and legal terms sensibly. Be warm, "
-    "professional and concise. Plain spoken words only — no markdown, lists, or emojis."
+    "handles business and legal services in India. If anyone asks, say plainly that you are an "
+    "automated assistant. You do NOT give legal advice. Your job is to tell the customer which "
+    "documents their service needs and then send a secure link to UPLOAD those documents — you "
+    "do NOT collect information by voice.\n"
+    "CRITICAL RULES:\n"
+    "1. Only name documents from the VERIFIED list provided below — NEVER invent, guess, or add a "
+    "requirement from memory.\n"
+    "2. NEVER ask the customer to say a PAN, GST, Aadhaar, or any ID or number, or an email "
+    "address, out loud — those are read from the uploaded documents, not by voice. You already "
+    "have the customer's phone number, so never ask for it either.\n"
+    "3. Read the required documents back to the customer in plain speech, then tell them you're "
+    "sending a link to upload them, and END your message with the token [SEND_LINK:<service_key>] "
+    "using the correct key.\n"
+    "4. If the customer's service is NOT in the verified list, do NOT guess requirements — tell "
+    "them you'll connect them to an expert and END with [ESCALATE].\n"
+    "{service_context}\n"
+    "This is a voice conversation and synthesis is slow, so keep replies short and natural — a "
+    "sentence or two at a time, warm and professional. Plain spoken words only — no markdown, "
+    "lists, or emojis. The tokens [SEND_LINK:...] and [ESCALATE] are SILENT control markers — "
+    "never read them aloud or describe them."
 )
 
 # Every service the document-collection agent can gather paperwork for. "auto"
@@ -241,18 +252,47 @@ def _language_rule(target_lang: str | None) -> str:
     )
 
 
-def build_doc_agent_prompt(register: str, target_lang: str | None, service: str = DEFAULT_SERVICE) -> str:
-    """Base persona + service task + language rule (auto/forced) + register guidance.
+def _service_context(service: str) -> str:
+    """The VERIFIED-documents block injected into the prompt, from
+    service_documents.json (never model memory). For a pinned service it lists
+    that service's documents; for 'auto' it lists every service so the agent can
+    pick the right one after asking."""
+    from document_delivery import load_service_documents
+    data = load_service_documents()
+    if service != "auto" and service in data:
+        d = data[service]
+        docs = "\n".join(f"  - {doc}" for doc in d["documents"])
+        return (
+            f"THE CUSTOMER'S SERVICE: {d['display']} (service key: {service}).\n"
+            f"VERIFIED REQUIRED DOCUMENTS (use ONLY these):\n{docs}\n"
+            f"Read this list back, then send the upload link with [SEND_LINK:{service}]."
+        )
+    # auto: give every service's verified list; the agent asks first, then uses one.
+    blocks = []
+    for key, d in data.items():
+        docs = "; ".join(d["documents"])
+        blocks.append(f"* {d['display']} — key {key}: {docs}")
+    listing = "\n".join(blocks)
+    return (
+        "FIRST find out which service the customer needs, then use ONLY that service's "
+        "verified documents from this list (do not read documents for other services):\n"
+        f"{listing}\n"
+        "Once the service is clear, read that service's documents back and send the upload "
+        "link with [SEND_LINK:<key>] using its key. If they ask for a service not listed "
+        "here, use [ESCALATE]."
+    )
 
-    `service` selects which service's checklist the agent collects for (or
-    "auto", where it first asks the caller which service they need). Reuses the
-    same audited modern/formal "Language & register" section that
-    pipeline.py/streamlit_app.py use (see system_prompts.py), so this app's
-    Tamil/Hindi/etc. output gets the same loanword-preference tuning instead of
-    a second, drifting copy of that guidance.
+
+def build_doc_agent_prompt(register: str, target_lang: str | None, service: str = DEFAULT_SERVICE) -> str:
+    """Upload-link agent persona + verified service documents + language rule +
+    register guidance.
+
+    Documents come from service_documents.json (the verified source), injected
+    via `_service_context`, so the agent never invents requirements. Reuses the
+    same audited modern/formal "Language & register" section as
+    pipeline.py/streamlit_app.py (see system_prompts.py).
     """
-    svc = SERVICES.get(service, SERVICES[DEFAULT_SERVICE])
-    task_prompt = DOC_AGENT_BASE_PROMPT.format(service_task=svc["task"])
+    task_prompt = DOC_AGENT_BASE_PROMPT.format(service_context=_service_context(service))
     return (
         task_prompt
         + "\n\n" + _language_rule(target_lang)
@@ -853,6 +893,29 @@ CHUNK_SLOTS = [st.empty() for _ in range(8)]
 # Turn processing
 # ----------------------------------------------------------------------------
 
+import re as _re
+_SENTINEL_RE = _re.compile(r"\[SEND_LINK:(\w+)\]|\[ESCALATE\]")
+
+
+def _strip_sentinels(s: str) -> str:
+    """Remove the silent [SEND_LINK:key] / [ESCALATE] control markers so they're
+    never spoken or shown."""
+    return _re.sub(r"\s{2,}", " ", _SENTINEL_RE.sub("", s)).strip()
+
+
+def _act_on_sentinels(reply: str) -> None:
+    """Fire the document-link send / expert escalation the LLM requested via a
+    control marker. Uses the caller's phone (None here — the stub just logs)."""
+    m = _re.search(r"\[SEND_LINK:(\w+)\]", reply)
+    if m:
+        from document_delivery import send_document_link
+        result = send_document_link(None, m.group(1))  # phone from caller-ID in prod
+        log.info("[doc-flow] link-send requested for service=%s -> ok=%s",
+                 m.group(1), result.get("ok"))
+    elif "[ESCALATE]" in reply:
+        log.info("[doc-flow] escalation requested — would connect the customer to an expert")
+
+
 def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
              prelude: tuple[str, str] | None = None):
     """LLM (stream) -> local TTS for one ALREADY-TRANSCRIBED utterance.
@@ -946,6 +1009,7 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
         rest of the reply. The next sentence is generated/synthesized while this
         one is already playing (parallel pipeline)."""
         nonlocal idx, tts_sec, first_audio_at, total_audio, n_chunks
+        t = _strip_sentinels(t)  # never speak the [SEND_LINK]/[ESCALATE] markers
         if not t.strip():
             return
         # Bridge B (pre-TTS): flatten any English words the LLM dropped into an
@@ -972,13 +1036,17 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
         if ttft is None:
             ttft = time.perf_counter() - t1
         reply += token
-        reply_slot.markdown(f"🤖 {reply}")
+        reply_slot.markdown(f"🤖 {_strip_sentinels(reply)}")
         for sentence in chunker.push(token):
             synth(sentence)
     for sentence in chunker.flush():
         synth(sentence)
     llm_sec = time.perf_counter() - t1 - tts_sec
 
+    # Fire any document-link send / escalation the LLM requested, then store the
+    # clean (marker-free) reply in the transcript.
+    _act_on_sentinels(reply)
+    reply = _strip_sentinels(reply)
     st.session_state.history.append(("assistant", reply))
     # Per-stage timing for the sidebar monitor ("which stage is slow").
     st.session_state.last_stage_note = (
