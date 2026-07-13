@@ -357,6 +357,9 @@ class IndicParlerEngine:
             index: dict[str, dict] = {}
             for _lang, genders in self.speakers.items():
                 for _gender, entry in genders.items():
+                    # Skip metadata keys (e.g. "_note") and any non-speaker value.
+                    if not isinstance(entry, dict) or "name" not in entry:
+                        continue
                     index.setdefault(entry["name"], entry)
             self._name_index = index
         return self._name_index

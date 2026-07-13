@@ -79,6 +79,8 @@ def named_speaker_options() -> list[str]:
     opts: list[str] = []
     for lang, genders in registry.items():
         for gender, entry in genders.items():
+            if not isinstance(entry, dict) or "name" not in entry:
+                continue  # skip metadata keys like "_note"
             opts.append(f"{entry['name']} ({lang}, {gender})")
     return sorted(opts)
 
