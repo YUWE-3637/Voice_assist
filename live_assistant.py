@@ -263,8 +263,9 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
 
 # Only languages this assistant serves: English + Hindi + South-Indian.
 # Restricting detection to this set stops Whisper hallucinating silence/noise as
-# Japanese, Korean, etc.
-ALLOWED_LANGS = {"en", "hi", "ta", "te", "kn", "ml"}
+# Japanese, Korean, etc. Single source of truth shared with the CLI pipeline;
+# deliberately excludes Urdu (see asr_engine.SERVED_LANGUAGES).
+from asr_engine import SERVED_LANGUAGES as ALLOWED_LANGS
 
 
 @st.cache_resource(show_spinner="Loading local Whisper…")
@@ -745,7 +746,13 @@ def _asr_fn(samples: np.ndarray) -> str:
         p = f.name
     sf.write(p, samples, TARGET_SR)
     try:
-        text, _, _ = asr.transcribe(Path(p), language=None)
+        # lock_session=True: detect the language once from an early confident
+        # utterance, then reuse it every turn so ASR can't drift (Tamil->Hindi,
+        # Hindi->Urdu). If pinned via the sidebar, force that language outright.
+        if target_lang:
+            text, _, _ = asr.transcribe(Path(p), language=target_lang)
+        else:
+            text, _, _ = asr.transcribe(Path(p), lock_session=True)
     finally:
         try:
             os.unlink(p)
@@ -1038,6 +1045,7 @@ if webrtc_ctx.state.playing:
         # then locked for the rest of the session.
         st.session_state.lang_locked = target_lang is not None  # pinned = already decided
         st.session_state.detected_lang = target_lang
+        asr.reset_session()  # clear the ASR language lock for the new session
         st.session_state.session_clips = [("assistant", greeting_wav)]
         st.session_state.history.append(("assistant", greeting_text))
         llm.history.append({"role": "assistant", "content": greeting_text})  # seed context

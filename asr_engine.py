@@ -12,6 +12,14 @@ from logging_config import get_logger
 log = get_logger(__name__)
 
 
+# The only languages this assistant serves. Used as the ASR candidate set in
+# BOTH the live/WebRTC path and the CLI pipeline (parity). Deliberately EXCLUDES
+# Urdu ("ur"): we don't serve it, and because Hindi/Urdu are acoustically
+# near-identical, leaving it in makes Whisper coin-flip Hindi speech into
+# Urdu-script output. Excluding it (plus the session lock below) stops the drift.
+SERVED_LANGUAGES = {"en", "hi", "ta", "te", "kn", "ml"}
+
+
 # Phrases Whisper notoriously hallucinates from silence/noise (it memorized them
 # from training data). If the WHOLE transcript is just one of these, it's noise.
 HALLUCINATION_BLOCKLIST = {
@@ -50,6 +58,10 @@ class WhisperASR:
 
         self.model_name = model_name
         self.allowed_languages = allowed_languages
+        # Session language lock: detected once from an early, confident utterance
+        # and then passed explicitly to Whisper every subsequent turn, so it
+        # can't re-detect and drift (e.g. Tamil -> Hindi) mid-conversation.
+        self.session_language: Optional[str] = None
         self.model = whisper.load_model(model_name, device=device)
         self.model.eval()  # disable dropout etc.; each transcribe() is pure inference
         # fp16 is much faster on CUDA; MPS/CPU need fp32 (fp16 there is slow/unstable).
@@ -63,8 +75,14 @@ class WhisperASR:
         info = sf.info(str(audio_path))
         return float(info.frames) / float(info.samplerate) if info.samplerate else 0.0
 
-    def _detect_allowed_language(self, audio_path: Path) -> Optional[str]:
-        """Detect the language but constrain it to `allowed_languages`."""
+    def reset_session(self) -> None:
+        """Clear the session language lock (call at the start of a new session)."""
+        self.session_language = None
+
+    def _detect_allowed_language(self, audio_path: Path) -> tuple[Optional[str], float]:
+        """Detect the language constrained to `allowed_languages`; return
+        (best_language, confidence) where confidence is the model's probability
+        for the winning allowed language."""
         import whisper
 
         audio = whisper.load_audio(str(audio_path))
@@ -73,16 +91,48 @@ class WhisperASR:
         mel = whisper.log_mel_spectrogram(audio, n_mels=n_mels).to(self.model.device, dtype=torch.float32)
         with torch.inference_mode():
             _, probs = self.model.detect_language(mel)
-        return max(self.allowed_languages, key=lambda lang: probs.get(lang, 0.0))
+        best = max(self.allowed_languages, key=lambda lang: probs.get(lang, 0.0))
+        return best, float(probs.get(best, 0.0))
 
-    def transcribe(self, audio_path: Path, language: Optional[str] = None) -> tuple[str, float, float]:
+    def transcribe(self, audio_path: Path, language: Optional[str] = None,
+                   lock_session: bool = False, conf_floor: float = 0.5,
+                   min_lock_seconds: float = 1.0) -> tuple[str, float, float]:
+        """Transcribe one clip.
+
+        With `lock_session=True` the language is detected once from an early,
+        confident, long-enough utterance and then reused (locked) on every later
+        turn instead of re-detecting — so it can't drift between acoustically
+        similar languages (Tamil<->Hindi, Hindi<->Urdu). On a short (<
+        `min_lock_seconds`) or low-confidence (< `conf_floor`) clip we prefer the
+        already-locked language rather than trusting a shaky fresh detection.
+        """
         duration = self.audio_duration(audio_path)
         start = time.perf_counter()
+        detect_note = "explicit"
         if language is None and self.allowed_languages:
-            try:
-                language = self._detect_allowed_language(audio_path)
-            except Exception:
-                language = None  # fall back to Whisper's own detection
+            if lock_session and self.session_language is not None:
+                language = self.session_language
+                detect_note = f"locked={language}"
+            else:
+                try:
+                    det, conf = self._detect_allowed_language(audio_path)
+                except Exception:
+                    det, conf = None, 0.0
+                weak = duration < min_lock_seconds or conf < conf_floor
+                if lock_session and self.session_language is not None and weak:
+                    # Short/uncertain clip: trust the lock, not this detection.
+                    language = self.session_language
+                    detect_note = f"fallback->locked={language} (det={det},conf={conf:.2f},dur={duration:.1f}s)"
+                else:
+                    # Never fall through to Whisper's UNCONSTRAINED detection
+                    # (that's how Urdu/Punjabi/etc. leaked in) — default to en.
+                    language = det or "en"
+                    if lock_session and not weak and det is not None:
+                        self.session_language = det
+                        detect_note = f"detected+LOCKED={det} (conf={conf:.2f})"
+                    else:
+                        detect_note = f"detected={language} (conf={conf:.2f},dur={duration:.1f}s,unlocked)"
+        log.info("ASR language: using=%s [%s]", language, detect_note)
         # condition_on_previous_text=False stops the runaway repetition/hallucination
         # Whisper produces on noisy or near-silent input (each turn is independent anyway).
         # inference_mode() drops autograd tracking for lower latency/memory; .float() is

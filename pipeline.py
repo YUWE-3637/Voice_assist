@@ -22,7 +22,7 @@ try:
 except Exception:
     pass
 
-from asr_engine import WhisperASR
+from asr_engine import WhisperASR, SERVED_LANGUAGES
 from audio_io import AudioIO
 from code_switch_tts_v3 import load_speakers_registry
 from indic_transliteration import get_transliterator
@@ -80,13 +80,14 @@ def build_llm(args: argparse.Namespace):
 
 class VoiceAssistantPipeline:
     def __init__(self, args: argparse.Namespace) -> None:
-        # Constrain auto-detection to languages we can actually voice (speakers.json)
-        # instead of Whisper's full language list — unconstrained, Whisper can
-        # transcribe spoken Hindi using Urdu script (phonetically close, both
-        # supported as separate codes).
+        # Constrain auto-detection to the languages we actually SERVE (parity with
+        # the live/WebRTC path). The old set (all speakers.json keys) was far too
+        # broad — it let spoken Tamil come back as Punjabi/Assamese/etc., and
+        # Hindi as Urdu. SERVED_LANGUAGES excludes Urdu entirely; session-locking
+        # (below) then keeps the language stable across turns.
         self.asr = WhisperASR(
             model_name=args.whisper_model, device=args.whisper_device,
-            allowed_languages=set(load_speakers_registry().keys()),
+            allowed_languages=set(SERVED_LANGUAGES),
         )
         self.llm = build_llm(args)
         self.tts = CodeSwitchTTS(
@@ -122,7 +123,8 @@ class VoiceAssistantPipeline:
         response_text = ""
 
         try:
-            transcript, asr_sec, audio_duration = self.asr.transcribe(audio_path, language=self.asr_language)
+            transcript, asr_sec, audio_duration = self.asr.transcribe(
+                audio_path, language=self.asr_language, lock_session=self.asr_language is None)
             monitor.set_asr(asr_sec, audio_duration)
             if not transcript:
                 monitor.add_error("ASR returned an empty transcript; skipping LLM/TTS.")
