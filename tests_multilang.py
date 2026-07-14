@@ -404,13 +404,15 @@ def test_all_language_pronunciation_data() -> None:
           nfv("No Objection Certificate", "ta"), "நோ ஆப்ஜெக்ஷன் சர்டிஃபிகேட்")
     check("Tamil 'upload' curated", nfv("upload", "ta"), "அப்லோட்")
 
-    # Task 4: numbered list markers become spoken ordinals, not bare digits;
-    # non-list numbers (No. 5, "2 months", "63-21") are left untouched.
-    check("Tamil list markers -> ordinals",
-          tts_normalize.speak_enumerations("1. PAN 2. Aadhaar 3. photo", "ta"),
-          "முதலாவது PAN இரண்டாவது Aadhaar மூன்றாவது photo")
-    check("English list markers -> ordinals",
-          tts_normalize.speak_enumerations("1. a 2. b", "en"), "first a second b")
+    # Numbered lists become flowing, TERMINATED speech with positional connectors
+    # (so the chunker splits between items and pauses fall between them, not after
+    # a digit); non-list numbers (No. 5, "2 months") are left untouched.
+    check("Tamil list -> terminated connectors",
+          tts_normalize.speak_enumerations("தேவை: 1. PAN 2. Aadhaar 3. photo", "ta"),
+          "தேவை: முதலாவது PAN. அடுத்தது Aadhaar. கடைசியா photo.")
+    check("English list -> terminated connectors",
+          tts_normalize.speak_enumerations("You need: 1. a 2. b", "en"),
+          "You need: First, a. and finally b.")
     check("non-list numbers untouched",
           tts_normalize.speak_enumerations("Door No. 5, not older than 2 months", "ta"),
           "Door No. 5, not older than 2 months")

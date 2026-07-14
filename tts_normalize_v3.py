@@ -171,43 +171,53 @@ def expand_acronyms(text: str, sep: str = LETTER_SEP) -> str:
     return _NO_NUMBER_RE.sub("number ", text)
 
 
-# Spoken ordinals per language, so a numbered list ("1. 2. 3.") is read as
-# "firstly, secondly, …" in the active language instead of robotic digits (Task 4).
-_ORDINAL_WORDS = {
-    "ta": ["முதலாவது", "இரண்டாவது", "மூன்றாவது", "நான்காவது", "ஐந்தாவது",
-           "ஆறாவது", "ஏழாவது", "எட்டாவது", "ஒன்பதாவது", "பத்தாவது"],
-    "hi": ["पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ",
-           "छठा", "सातवाँ", "आठवाँ", "नौवाँ", "दसवाँ"],
-    "te": ["మొదటిది", "రెండవది", "మూడవది", "నాలుగవది", "ఐదవది",
-           "ఆరవది", "ఏడవది", "ఎనిమిదవది", "తొమ్మిదవది", "పదవది"],
-    "kn": ["ಮೊದಲನೆಯದು", "ಎರಡನೆಯದು", "ಮೂರನೆಯದು", "ನಾಲ್ಕನೆಯದು", "ಐದನೆಯದು",
-           "ಆರನೆಯದು", "ಏಳನೆಯದು", "ಎಂಟನೆಯದು", "ಒಂಬತ್ತನೆಯದು", "ಹತ್ತನೆಯದು"],
-    "ml": ["ഒന്നാമത്തേത്", "രണ്ടാമത്തേത്", "മൂന്നാമത്തേത്", "നാലാമത്തേത്", "അഞ്ചാമത്തേത്",
-           "ആറാമത്തേത്", "ഏഴാമത്തേത്", "എട്ടാമത്തേത്", "ഒമ്പതാമത്തേത്", "പത്താമത്തേത്"],
-    "en": ["first", "second", "third", "fourth", "fifth",
-           "sixth", "seventh", "eighth", "ninth", "tenth"],
+# Positional list connectors per language (first, middle, last), so a numbered
+# list ("1. 2. 3.") is read as natural flowing speech ("முதலாவது… அடுத்தது…
+# கடைசியா…") instead of robotic digits — AND each item is TERMINATED so the
+# sentence chunker splits between items and the pause falls between them (Task 2).
+_LIST_CONNECTORS = {  # (first, middle, last)
+    "ta": ("முதலாவது", "அடுத்தது", "கடைசியா"),
+    "hi": ("पहले", "फिर", "और आख़िर में"),
+    "te": ("మొదట", "తర్వాత", "చివరగా"),
+    "kn": ("ಮೊದಲು", "ನಂತರ", "ಕೊನೆಯದಾಗಿ"),
+    "ml": ("ആദ്യം", "പിന്നെ", "അവസാനം"),
+    "en": ("First,", "then", "and finally"),
 }
+_SENT_END = ".!?।"  # sentence terminators (incl. Devanagari danda)
 # A list marker: 1-2 digit number followed by '.' or ')' at a token boundary,
 # then whitespace. Anchored so it won't touch "No. 5", "63-21", "2 months", etc.
 _ENUM_MARKER_RE = re.compile(r"(?:(?<=^)|(?<=\s))(\d{1,2})[.)](\s+)")
 
 
 def speak_enumerations(text: str, lang: str) -> str:
-    """Turn numbered list markers ("1. ", "2) ") into spoken ordinals in `lang`
-    ("firstly", "secondly", …) so a read-out list doesn't sound like digits.
-    Runs BEFORE number normalization (which would otherwise voice the bare
-    digit). Unknown languages / out-of-range numbers are left untouched."""
-    words = _ORDINAL_WORDS.get(lang)
-    if not words:
+    """Turn a numbered list ("1. … 2. … 3. …") into flowing, TERMINATED speech
+    with positional connectors in `lang` ("முதலாவது … . அடுத்தது … . கடைசியா …
+    ."), so it doesn't sound like digits AND each item ends in a full stop — that
+    lets the sentence chunker split between items so the pause lands between them,
+    not after a number. Runs BEFORE number normalization. Non-list numbers (no
+    markers) and unknown languages are returned unchanged."""
+    conn = _LIST_CONNECTORS.get(lang)
+    if not conn:
         return text
+    matches = list(_ENUM_MARKER_RE.finditer(text))
+    if not matches:
+        return text
+    first, mid, last = conn
+    n = len(matches)
 
-    def _sub(m: "re.Match[str]") -> str:
-        n = int(m.group(1))
-        if 1 <= n <= len(words):
-            return words[n - 1] + m.group(2)
-        return m.group(0)
-
-    return _ENUM_MARKER_RE.sub(_sub, text)
+    intro = text[:matches[0].start()].rstrip()
+    if intro and intro[-1] not in _SENT_END + ":":
+        intro += "."
+    parts = [intro] if intro else []
+    for i, m in enumerate(matches):
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < n else len(text)
+        item = text[start:end].strip().rstrip(",;" + _SENT_END).strip()
+        if not item:
+            continue
+        connector = first if i == 0 else (last if i == n - 1 else mid)
+        parts.append(f"{connector} {item}.")
+    return " ".join(p for p in parts if p).strip()
 
 
 # ------------------------------------------------------------------
