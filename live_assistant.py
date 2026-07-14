@@ -322,14 +322,15 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
     # BRIEF summary keeps the whole reply — documents included — in the modern
     # spoken register. Style only; the actual documents come from the verified data.
     example = (
-        "EXAMPLE of the right SPOKEN STYLE — brief, modern-colloquial, English terms in "
-        "Latin (match this everyday register for the WHOLE reply, including the documents; "
-        "never switch to formal/literary vocabulary for the document part):\n"
-        "  Tamil: \"சரி! G S T-க்கு உங்களுக்கு PAN, Aadhaar, ஒரு photo, proof of business, "
-        "address proof, ஒரு N O C, மற்றும் bank statement தேவை. முழு list-ஐ upload link-ஓட "
-        "அனுப்புறேன்.\"\n"
-        "  Hindi: \"ठीक है! G S T के लिए आपको PAN, Aadhaar, एक photo, proof of business, "
-        "address proof, एक N O C, और bank statement चाहिए. पूरी list link के साथ भेज रहा हूँ.\""
+        "EXAMPLE of the right SPOKEN STYLE — casual, modern-colloquial, English terms in "
+        "Latin (match this everyday register for the WHOLE reply, including the documents;\n"
+        "  Tamil (GOOD, colloquial): \"சரி! G S T-க்கு உங்களுக்கு PAN, Aadhaar, ஒரு photo, "
+        "proof of business, address proof, ஒரு N O C, அப்புறம் bank statement வேணும். "
+        "Full list-ஐ upload link-ஓட அனுப்பிடுறேன், அதுல எல்லாம் இருக்கும்.\"\n"
+        "  Tamil (BAD, too bookish — AVOID even for the documents): \"...PAN, Aadhaar, "
+        "புகைப்படம், ... பட்டியல் மற்றும் வங்கி அறிக்கை தேவைப்படும். முழு பட்டியலை அனுப்புகிறேன்.\"\n"
+        "  Hindi (GOOD): \"ठीक है! G S T के लिए आपको PAN, Aadhaar, एक photo, proof of business, "
+        "address proof, एक N O C, और bank statement चाहिए. पूरी list link के साथ भेज देता हूँ.\""
     )
     # Order matters: the register section suggests writing common loanwords in the
     # native script, but for this voice flow the LLM must keep English terms in
@@ -340,9 +341,15 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
         + "\n\n" + language_register_instructions(register)
         + "\n\n" + example
         + "\n\n" + _language_rule(target_lang)
-        + "\n\nSCRIPT OVERRIDE (takes precedence over any guidance above): keep all "
-        "English words and document/term names in plain ENGLISH (Latin) letters — do "
-        "not write them in the native script yourself."
+        + "\n\nSCRIPT OVERRIDE: keep all English words and document/term names in plain "
+        "ENGLISH (Latin) letters — do not write them in the native script yourself."
+        + "\n\nREGISTER — MOST IMPORTANT, applies to the ENTIRE reply (not just the "
+        "opening line): speak in casual, everyday SPOKEN language, the way a friend talks "
+        "on a phone call — never formal, written, or literary, and never switch to bookish "
+        "vocabulary for the document part. In Tamil use colloquial forms: வேணும் (not "
+        "தேவை/தேவைப்படும்), -ஓட (not -உடன்/-இன்), அப்புறம் (not மற்றும்), and keep English words "
+        "like 'list', 'photo', 'documents' in Latin — never நிறுவனம்/ஆவணம்/பட்டியல்/புகைப்படம். "
+        "The very first phrase AND every sentence after it must sound equally casual."
     )
 
 
