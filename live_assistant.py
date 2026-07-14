@@ -316,6 +316,20 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
     pipeline.py/streamlit_app.py (see system_prompts.py).
     """
     task_prompt = DOC_AGENT_BASE_PROMPT.format(service_context=_service_context(service))
+    # Few-shot style anchor (Task 6): the model tended to drop into formal/literary
+    # Tamil specifically for the document part. A concrete colloquial example of the
+    # BRIEF summary keeps the whole reply — documents included — in the modern
+    # spoken register. Style only; the actual documents come from the verified data.
+    example = (
+        "EXAMPLE of the right SPOKEN STYLE — brief, modern-colloquial, English terms in "
+        "Latin (match this everyday register for the WHOLE reply, including the documents; "
+        "never switch to formal/literary vocabulary for the document part):\n"
+        "  Tamil: \"சரி! G S T-க்கு உங்களுக்கு PAN, Aadhaar, ஒரு photo, proof of business, "
+        "address proof, ஒரு N O C, மற்றும் bank statement தேவை. முழு list-ஐ upload link-ஓட "
+        "அனுப்புறேன்.\"\n"
+        "  Hindi: \"ठीक है! G S T के लिए आपको PAN, Aadhaar, एक photo, proof of business, "
+        "address proof, एक N O C, और bank statement चाहिए. पूरी list link के साथ भेज रहा हूँ.\""
+    )
     # Order matters: the register section suggests writing common loanwords in the
     # native script, but for this voice flow the LLM must keep English terms in
     # Latin (the normalizer transliterates them deterministically). So the
@@ -323,6 +337,7 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
     return (
         task_prompt
         + "\n\n" + language_register_instructions(register)
+        + "\n\n" + example
         + "\n\n" + _language_rule(target_lang)
         + "\n\nSCRIPT OVERRIDE (takes precedence over any guidance above): keep all "
         "English words and document/term names in plain ENGLISH (Latin) letters — do "
@@ -356,15 +371,26 @@ def load_tts():
     return CodeSwitchTTS(output_dir=OUTPUT_DIR)
 
 
+def _log_system_prompt(backend: str, model: str, system_prompt: str) -> None:
+    """Permanent diagnostic: log the FULL system prompt actually sent to the LLM
+    (Task 6). Runs once per unique (model, prompt) since the loaders are cached,
+    so it doesn't spam — and makes it obvious whether the modern-register block
+    was included on this path."""
+    log.info("LLM system prompt [%s %s] (%d chars):\n%s\n--- end system prompt ---",
+             backend, model, len(system_prompt), system_prompt)
+
+
 @st.cache_resource(show_spinner="Connecting OpenAI LLM…")
 def load_openai_llm(model: str, system_prompt: str):
     from openai_llm import OpenAIChat
+    _log_system_prompt("openai", model, system_prompt)
     return OpenAIChat(model=model, system_prompt=system_prompt)
 
 
 @st.cache_resource(show_spinner="Connecting Groq LLM…")
 def load_groq_llm(model: str, system_prompt: str):
     from groq_llm import GroqChat
+    _log_system_prompt("groq", model, system_prompt)
     return GroqChat(model=model, system_prompt=system_prompt)
 
 
