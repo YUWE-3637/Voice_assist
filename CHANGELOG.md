@@ -5,11 +5,44 @@ the date, the files touched, what changed, and why.
 
 ## 2026-07-14 — branch `fix/webrtc-pipeline-and-intro`
 
-Document-flow TTS normalization: the long, term-dense Tamil/Hindi document
-replies were coming out garbled (mixed Latin/native script, an incoherent
-"cancelled cheque" line, robotic "1. 2. 3." lists).
+### Conversational audio & register (6 fixes)
+A Phase-0 audit first (DONE/PARTIAL/NOT-DONE per task) with a path-parity check;
+skipped what was already correct. Root-cause for the register drift found and
+reported before fixing. Fixes:
+- **Task 1 — brief spoken summary.** The agent no longer recites all ~7
+  documents; it speaks a brief flowing summary and sends the full list with the
+  upload link (`live_assistant.py` prompt).
+- **Task 2 — terminated list items.** `speak_enumerations` now emits each item as
+  its own terminated sentence with positional connectors (முதலாவது…. அடுத்தது….
+  கடைசியா….), so the chunker splits between items and the pause lands there.
+- **Task 3 — pipelined TTS.** A producer thread synthesizes ahead of playback
+  (TTS overlaps LLM streaming), logs per-segment RTF, and the reply plays as ONE
+  gapless merged clip (the browser can't append to a playing <audio>).
+- **Task 4 — native fillers.** New `fillers.json`: 2-3 hand-tuned, native-script,
+  zero-loanword variants per language, synthesized RAW (new `raw=`/`normalize=`
+  bypass — never transliterated), pre-cached per (lang, speaker), voiced by the
+  session's sticky speaker, rotated per turn. streamlit_app's English filler now
+  sources from the same file.
+- **Task 5 — no fabricated voices.** Removed the fabricated "described" male Tamil
+  voice; `speakers.json` records only real speakers. A missing gender falls back
+  to the same language's available voice (Tamil male → Tamil female), never
+  English, never fabricated; the UI surfaces it; gender/speaker are sticky per
+  session (`resolve_speaker`, `available_genders`).
+- **Task 6 — register root cause.** The modern-Tamil persona dropped to formal
+  *for the document list* because the LLM was translating the English document
+  phrases into literary Tamil ("of the applicant" → "விண்ணப்பதாரரின்"). Largely
+  self-fixed by keeping English in Latin (earlier work); hardened with permanent
+  full-system-prompt logging (fastest diagnostic) and a colloquial doc-list
+  few-shot. Verified: reply stays colloquial throughout, zero formal markers.
+- **Path parity noted:** the doc-collection flow + register prompt are
+  live-app-only (streamlit_app/CLI use the general assistant); normalizer and
+  served-language set are live in all three paths.
 
 ### Doc-flow TTS: no Latin to an Indic voice, correct terms, natural lists
+The long, term-dense Tamil/Hindi document replies were coming out garbled (mixed
+Latin/native script, an incoherent "cancelled cheque" line, robotic "1. 2. 3."
+lists).
+
 - **Files:** `tts_normalize_v3.py`, `tts_adapter.py`, `code_switch_tts_v3.py`,
   `live_assistant.py`, `gen_pronunciation_data.py`, `pronunciation_lexicon.json`,
   `transliteration_map.json`, `document_delivery.py`, `tests_multilang.py`
