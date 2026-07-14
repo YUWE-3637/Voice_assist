@@ -387,6 +387,13 @@ def test_all_language_pronunciation_data() -> None:
     check("coverage guard clears covered GST/AI/PAN",
           tts_normalize.warn_uncovered_acronyms("GST AI PAN", "en"), [])
 
+    # Task 3: pinned document-flow vocabulary renders as curated loanwords, not
+    # IndicXlit's rough guess. "cancelled cheque" was the item-7 garble source.
+    check("Tamil 'cancelled cheque' curated", nfv("cancelled cheque", "ta"), "கேன்சல்ட் செக்")
+    check("Tamil 'No Objection Certificate' curated",
+          nfv("No Objection Certificate", "ta"), "நோ ஆப்ஜெக்ஷன் சர்டிஃபிகேட்")
+    check("Tamil 'upload' curated", nfv("upload", "ta"), "அப்லோட்")
+
     # Gap-driven loanwords (identity/proof/passport/voter/mobile/photo/driving/
     # licence/signature) found in a real logged conversation with no curated
     # form previously — now render naturally instead of falling through to

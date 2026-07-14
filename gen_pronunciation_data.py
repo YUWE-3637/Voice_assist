@@ -205,6 +205,12 @@ LOANWORDS = {  # english -> phonetic
 "identity":"aidentiti","proof":"pruuf","passport":"paasport","voter":"vohtar",
 "mobile":"mobail","photo":"photoh","driving":"draaiving","licence":"laaisens",
 "signature":"signaechar",
+# Document-flow vocabulary (pinned so it isn't left to IndicXlit's rough guess).
+"no":"noh","objection":"abjekshan","incorporation":"inkaarparaeshan",
+"partnership":"paartnarship","deed":"deed","size":"saaiz","photograph":"photograaf",
+"statement":"stetmant","electricity":"ilektrisiti","bill":"bil","rent":"rent",
+"upload":"aplohd","secure":"sikyuar","applicant":"aplikant","cancelled":"kaanseld",
+"cheque":"chek","owner":"ohnar","aadhaar":"aadhaar",
 }
 
 # --------------------------------------------------------------------------

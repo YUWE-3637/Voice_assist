@@ -143,6 +143,10 @@
       "say": "letters",
       "text": "एन जी ओ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
+    },
     "PAN": {
       "say": "word",
       "text": "पैन"
@@ -170,10 +174,6 @@
     "AADHAR": {
       "say": "word",
       "text": "आधार"
-    },
-    "AI": {
-      "say": "letters",
-      "text": "ए आई"
     }
   },
   "mr": {
@@ -308,6 +308,10 @@
     "NGO": {
       "say": "letters",
       "text": "एन जी ओ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
     },
     "PAN": {
       "say": "word",
@@ -471,6 +475,10 @@
       "say": "letters",
       "text": "एन जी ओ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
+    },
     "PAN": {
       "say": "word",
       "text": "पैन"
@@ -632,6 +640,10 @@
     "NGO": {
       "say": "letters",
       "text": "एन जी ओ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
     },
     "PAN": {
       "say": "word",
@@ -795,6 +807,10 @@
       "say": "letters",
       "text": "एन जी ओ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
+    },
     "PAN": {
       "say": "word",
       "text": "पैन"
@@ -956,6 +972,10 @@
     "NGO": {
       "say": "letters",
       "text": "एन जी ओ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ए आई"
     },
     "PAN": {
       "say": "word",
@@ -1119,6 +1139,10 @@
       "say": "letters",
       "text": "এন জি ও"
     },
+    "AI": {
+      "say": "letters",
+      "text": "এ আই"
+    },
     "PAN": {
       "say": "word",
       "text": "প্যান"
@@ -1280,6 +1304,10 @@
     "NGO": {
       "say": "letters",
       "text": "এন জি ও"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "এ আই"
     },
     "PAN": {
       "say": "word",
@@ -1443,6 +1471,10 @@
       "say": "letters",
       "text": "এন জি ও"
     },
+    "AI": {
+      "say": "letters",
+      "text": "এ আই"
+    },
     "PAN": {
       "say": "word",
       "text": "প্যান"
@@ -1604,6 +1636,10 @@
     "NGO": {
       "say": "letters",
       "text": "એન જી ઓ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "એ આઈ"
     },
     "PAN": {
       "say": "word",
@@ -1767,6 +1803,10 @@
       "say": "letters",
       "text": "ਐਨ ਜੀ ਓ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ਏ ਆਈ"
+    },
     "PAN": {
       "say": "word",
       "text": "ਪੈਨ"
@@ -1928,6 +1968,10 @@
     "NGO": {
       "say": "letters",
       "text": "ଏନ୍ ଜି ଓ"
+    },
+    "AI": {
+      "say": "letters",
+      "text": "ଏ ଆଇ"
     },
     "PAN": {
       "say": "word",
@@ -2091,6 +2135,10 @@
       "say": "letters",
       "text": "என் ஜி ஓ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ஏ ஐ"
+    },
     "PAN": {
       "say": "word",
       "text": "பான்"
@@ -2118,10 +2166,6 @@
     "AADHAR": {
       "say": "word",
       "text": "ஆதார்"
-    },
-    "AI": {
-      "say": "letters",
-      "text": "ஏ ஐ"
     }
   },
   "te": {
@@ -2257,6 +2301,10 @@
       "say": "letters",
       "text": "ఎన్ జి ఓ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ఏ ఐ"
+    },
     "PAN": {
       "say": "word",
       "text": "పాన్"
@@ -2284,10 +2332,6 @@
     "AADHAR": {
       "say": "word",
       "text": "ఆధార్"
-    },
-    "AI": {
-      "say": "letters",
-      "text": "ఏ ఐ"
     }
   },
   "kn": {
@@ -2423,6 +2467,10 @@
       "say": "letters",
       "text": "ಎನ್ ಜಿ ಓ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ಎ ಐ"
+    },
     "PAN": {
       "say": "word",
       "text": "ಪಾನ್"
@@ -2450,10 +2498,6 @@
     "AADHAR": {
       "say": "word",
       "text": "ಆಧಾರ್"
-    },
-    "AI": {
-      "say": "letters",
-      "text": "ಎ ಐ"
     }
   },
   "ml": {
@@ -2589,6 +2633,10 @@
       "say": "letters",
       "text": "എൻ ജി ഓ"
     },
+    "AI": {
+      "say": "letters",
+      "text": "ഏ ഐ"
+    },
     "PAN": {
       "say": "word",
       "text": "പാൻ"
@@ -2616,10 +2664,6 @@
     "AADHAR": {
       "say": "word",
       "text": "ആധാർ"
-    },
-    "AI": {
-      "say": "letters",
-      "text": "ഏ ഐ"
     }
   },
   "en": {
