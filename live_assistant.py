@@ -236,19 +236,35 @@ def greeting_text_for(service_key: str) -> str:
     return f"Hi! I'm the Zolvit Assistant, an automated assistant here to help you. {svc['greeting_role']} {svc['greeting_ask']}"
 
 
+# Every reply carries this rule. The key line for TTS quality: the model must
+# write English loanwords/terms in plain ENGLISH (Latin) and NEVER transliterate
+# them into the native script itself — a downstream normalizer owns ALL
+# transliteration (deterministically, via a curated lexicon + IndicXlit), so the
+# model's inconsistent guesses (and nonsense like "cancelled cheque" ->
+# "கன்ன்சல்ட் செய்யப்படும்") never reach the voice.
+_SCRIPT_RULE = (
+    " Write the reply in the native script, BUT keep every English word, product/"
+    "document name, and technical term in plain ENGLISH (Latin) letters — e.g. "
+    "write \"PAN card\", \"Aadhaar\", \"No Objection Certificate\", \"bank statement\", "
+    "\"upload\", \"secure link\", not a transliteration of them. Do NOT spell English "
+    "words out in Tamil/Hindi/etc. script yourself; the system converts them to the "
+    "correct pronunciation automatically. Keep standard acronyms (PAN, DSC, DIN, LLP, "
+    "NOC, MoA, AoA) as-is."
+)
+
+
 def _language_rule(target_lang: str | None) -> str:
     """The LANGUAGE RULE paragraph: auto-mirror the caller, or force one language."""
     if target_lang:
         name = LANGUAGE_NAMES.get(target_lang, target_lang)
         return (
             f"LANGUAGE RULE (critical): reply ENTIRELY in {name}, regardless of which "
-            "language the caller uses. Keep standard acronyms (PAN, DSC, DIN, LLP, NOC, "
-            "MoA, AoA) as-is."
+            "language the caller uses." + _SCRIPT_RULE
         )
     return (
         "LANGUAGE RULE (critical): reply ENTIRELY in the SAME language the user used — "
-        "Tamil to Tamil, Hindi to Hindi, English to English; never mix unless they do. "
-        "Keep standard acronyms (PAN, DSC, DIN, LLP, NOC, MoA, AoA) as-is."
+        "Tamil to Tamil, Hindi to Hindi, English to English; never mix unless they do."
+        + _SCRIPT_RULE
     )
 
 
@@ -293,10 +309,17 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
     pipeline.py/streamlit_app.py (see system_prompts.py).
     """
     task_prompt = DOC_AGENT_BASE_PROMPT.format(service_context=_service_context(service))
+    # Order matters: the register section suggests writing common loanwords in the
+    # native script, but for this voice flow the LLM must keep English terms in
+    # Latin (the normalizer transliterates them deterministically). So the
+    # language/script rule comes LAST and explicitly overrides that.
     return (
         task_prompt
-        + "\n\n" + _language_rule(target_lang)
         + "\n\n" + language_register_instructions(register)
+        + "\n\n" + _language_rule(target_lang)
+        + "\n\nSCRIPT OVERRIDE (takes precedence over any guidance above): keep all "
+        "English words and document/term names in plain ENGLISH (Latin) letters — do "
+        "not write them in the native script yourself."
     )
 
 
