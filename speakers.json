@@ -134,11 +134,7 @@
     }
   },
   "ta": {
-    "_note": "Indic Parler-TTS has NO named male Tamil speaker — both Jaya and Kavitha are FEMALE. The 'male' voice is therefore synthesized from a gender description (not a named speaker) and kept consistent by the pinned generation seed.",
-    "male": {
-      "name": "Tamil male (described)",
-      "description": "A male speaker with a clear, low-pitched voice speaks contemporary Tamil with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear, close-sounding audio recording with almost no background noise."
-    },
+    "_note": "Indic Parler-TTS has NO named male Tamil speaker — both Jaya and Kavitha are FEMALE. There is intentionally no 'male' entry: a request for a male Tamil voice falls back to this female voice (surfaced in the UI). We do NOT fabricate a male voice for a gender the model lacks.",
     "female": {
       "name": "Kavitha",
       "description": "Kavitha is a young Indian professional speaking clear, contemporary Tamil with a neutral accent, in a confident and friendly tone at a moderate pace. This is a very clear audio recording with almost no background noise."

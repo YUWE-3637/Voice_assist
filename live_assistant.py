@@ -674,6 +674,16 @@ with st.sidebar:
         if speaker_mode == SPEAKER_MODES[0]:
             gender = st.radio("Voice gender", GENDERS, index=0, horizontal=True, key="voice_gender",
                               help="The matching named speaker per language is resolved from speakers.json.")
+            # Surface any served language that has no voice for this gender — we
+            # fall back to that language's available voice, never a fabricated one.
+            _reg = load_speakers_registry()
+            _missing = [lang for lang in ALLOWED_LANGS
+                        if gender not in [g for g, e in _reg.get(lang, {}).items()
+                                          if isinstance(e, dict) and "name" in e]]
+            if _missing:
+                names = ", ".join(LANGUAGE_NAMES.get(l, l) for l in _missing)
+                st.caption(f"⚠️ No {gender} voice for: {names} — those replies use the "
+                           f"available (other-gender) voice.")
         else:
             picked = st.selectbox("Named speaker", named_speaker_options(), key="named_speaker")
             speaker_name = picked.split(" (")[0]  # extract the bare name
@@ -790,6 +800,14 @@ if "session_clips" not in st.session_state:
     st.session_state.session_clips = []  # ordered [(role, wav_path_str), ...] for this session
 if "session_id" not in st.session_state:
     st.session_state.session_id = None  # set once, at the first greeting of a session
+
+# Voice is STICKY per session (Task 5): once a session has started (greeted),
+# the gender/speaker are locked to what they were at START, so changing the
+# sidebar mid-conversation can't flip the voice. Snapshotting happens in the
+# greeting block below; here we use the snapshot if it exists.
+if st.session_state.get("greeted"):
+    gender = st.session_state.get("session_gender", gender)
+    speaker_name = st.session_state.get("session_speaker_name", speaker_name)
 
 # Load everything up-front so the first utterance isn't penalised.
 asr = load_asr(whisper_model)
@@ -1168,6 +1186,10 @@ if webrtc_ctx.state.playing:
     if not st.session_state.greeted:
         st.session_state.greeted = True
         st.session_state.session_id = time.strftime("%Y%m%d_%H%M%S")
+        # Lock the voice for this session (Task 5 stickiness): snapshot the gender
+        # and named speaker chosen at START so they can't flip mid-conversation.
+        st.session_state.session_gender = gender
+        st.session_state.session_speaker_name = speaker_name
         # Language is auto-detected from the caller's FIRST reply (see below),
         # then locked for the rest of the session.
         st.session_state.lang_locked = target_lang is not None  # pinned = already decided

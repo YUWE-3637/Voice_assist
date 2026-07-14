@@ -398,19 +398,38 @@ class IndicParlerEngine:
             )
 
         entry = self.speakers.get(lang, {}).get(gender)
-        if entry is None:
-            fallback = self.speakers.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
-            if fallback is None:
-                raise KeyError(
-                    f"No speaker for lang={lang!r} gender={gender!r}, and no "
-                    f"fallback ({FALLBACK_LANG}/{FALLBACK_GENDER}) in speakers.json"
-                )
-            log.warning(
-                "No speaker for lang=%s gender=%s; falling back to %s/%s",
-                lang, gender, FALLBACK_LANG, FALLBACK_GENDER,
+        if entry is not None:
+            return entry
+
+        # Requested gender doesn't exist for this language (e.g. no male Tamil
+        # speaker). NEVER fabricate a voice — fall back to the SAME language's
+        # available gender first (e.g. Tamil male -> Tamil female), and only jump
+        # to the English fallback if the language has no named speaker at all.
+        same_lang = {
+            g: e for g, e in self.speakers.get(lang, {}).items()
+            if isinstance(e, dict) and "name" in e
+        }
+        if same_lang:
+            g, entry = next(iter(same_lang.items()))
+            log.info("No %s voice for %s; using its %s voice (%s) — no fabrication.",
+                     gender, lang, g, entry.get("name"))
+            return entry
+
+        fallback = self.speakers.get(FALLBACK_LANG, {}).get(FALLBACK_GENDER)
+        if fallback is None:
+            raise KeyError(
+                f"No speaker for lang={lang!r} gender={gender!r}, and no "
+                f"fallback ({FALLBACK_LANG}/{FALLBACK_GENDER}) in speakers.json"
             )
-            return fallback
-        return entry
+        log.warning("No speaker for lang=%s at all; falling back to %s/%s",
+                    lang, FALLBACK_LANG, FALLBACK_GENDER)
+        return fallback
+
+    def available_genders(self, lang: str) -> list[str]:
+        """Genders that actually have a named speaker for `lang` (for the UI to
+        surface when a requested gender isn't available)."""
+        return [g for g, e in self.speakers.get(lang, {}).items()
+                if isinstance(e, dict) and "name" in e]
 
     @staticmethod
     def short_segment_description(base_description: str) -> str:

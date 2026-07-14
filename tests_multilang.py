@@ -178,11 +178,15 @@ def test_task3_speaker_index() -> None:
     # No name should be hardcoded outside speakers.json — sanity: index is
     # non-trivial and every entry has name+description.
     check(
-        "every registry entry has name + description",
+        "every registry speaker entry has name + description",
         all("name" in e and "description" in e
-            for genders in registry.values() for e in genders.values()),
+            for genders in registry.values() for k, e in genders.items()
+            if not k.startswith("_")),  # skip metadata keys like "_note"
         True,
     )
+    # Task 5: Tamil has no male speaker (not fabricated); requesting male falls
+    # back to its female voice, never the English one.
+    check("Tamil has no male voice in the registry", "male" in registry["ta"], False)
 
 
 # ---------------------------------------------------------------------------
