@@ -103,8 +103,11 @@ DOC_AGENT_BASE_PROMPT = (
     "2. NEVER ask the customer to say a PAN, GST, Aadhaar, or any ID or number, or an email "
     "address, out loud — those are read from the uploaded documents, not by voice. You already "
     "have the customer's phone number, so never ask for it either.\n"
-    "3. Read the required documents back to the customer in plain speech, then tell them you're "
-    "sending a link to upload them, and END your message with the token [SEND_LINK:<service_key>] "
+    "3. Speak only a BRIEF, flowing summary of the documents — one short natural sentence that "
+    "names them quickly (e.g. \"for G S T you'll need your PAN, Aadhaar, a photo, proof of "
+    "business, address proof, an N O C, and a bank statement\") — then say you're sending the FULL "
+    "list along with the upload link so they can read and keep it. Do NOT recite the documents as "
+    "a long itemised list out loud. END your message with the token [SEND_LINK:<service_key>] "
     "using the correct key.\n"
     "4. If the customer's service is NOT in the verified list, do NOT guess requirements — tell "
     "them you'll connect them to an expert and END with [ESCALATE].\n"
@@ -283,7 +286,8 @@ def _service_context(service: str) -> str:
         return (
             f"THE CUSTOMER'S SERVICE: {d['display']} (service key: {service}).\n"
             f"VERIFIED REQUIRED DOCUMENTS (use ONLY these):\n{docs}\n"
-            f"Read this list back, then send the upload link with [SEND_LINK:{service}]."
+            f"Give a BRIEF spoken summary of these (not a long itemised recitation), say you're "
+            f"sending the full list with the link, then [SEND_LINK:{service}]."
         )
     # auto: give every service's verified list; the agent asks first, then uses one.
     blocks = []
@@ -295,8 +299,9 @@ def _service_context(service: str) -> str:
         "FIRST find out which service the customer needs, then use ONLY that service's "
         "verified documents from this list (do not read documents for other services):\n"
         f"{listing}\n"
-        "Once the service is clear, read that service's documents back and send the upload "
-        "link with [SEND_LINK:<key>] using its key. If they ask for a service not listed "
+        "Once the service is clear, give a BRIEF spoken summary of that service's documents "
+        "(not a long itemised recitation), say you're sending the full list with the link, and "
+        "send it with [SEND_LINK:<key>] using its key. If they ask for a service not listed "
         "here, use [ESCALATE]."
     )
 
