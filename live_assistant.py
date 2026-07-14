@@ -1085,54 +1085,85 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
         # Trade-off: each group is a separate, isolated TTS call — see the
         # "Speech chunking" help text for the voice/pacing side effects.
         chunker = WordChunker(words_per_chunk=words_per_chunk)
+    import threading
     t1 = time.perf_counter()
     chunks_gen, _ = llm.stream_chat(llm_input)
     reply = ""
-    n_chunks = 0
     idx = 0
-    tts_sec = 0.0
-    total_audio = 0.0
     ttft = None
-    first_audio_at = None
 
-    def synth(t: str):
-        """Synthesize ONE sentence and play it immediately — don't wait for the
-        rest of the reply. The next sentence is generated/synthesized while this
-        one is already playing (parallel pipeline)."""
-        nonlocal idx, tts_sec, first_audio_at, total_audio, n_chunks
-        t = _strip_sentinels(t)  # never speak the [SEND_LINK]/[ESCALATE] markers
-        if not t.strip():
-            return
-        # Bridge B (pre-TTS): flatten any English words the LLM dropped into an
-        # Indian-language sentence into one consistent script before synthesis,
-        # so the voice doesn't switch scripts mid-utterance.
-        spoken = transliterator.normalize_for_tts(t) if transliterator else t
-        idx += 1
-        ts = time.perf_counter()
-        w, _, adur = tts.synthesize(spoken, index=idx)
-        tts_sec += time.perf_counter() - ts
-        total_audio += adur
-        n_chunks += 1
-        st.session_state.session_clips.append(("assistant", str(w)))
-        if first_audio_at is None:
-            first_audio_at = time.perf_counter() - t1
-            filler_slot.empty()  # real reply audio is starting; drop the filler
-        slot = CHUNK_SLOTS[st.session_state.chunk_ctr % len(CHUNK_SLOTS)]
-        st.session_state.chunk_ctr += 1
-        with slot:
-            components.html(speaking_html(Path(w)), height=150)
+    # PIPELINED SYNTHESIS (Task 3): a background producer synthesizes each
+    # sentence as the LLM streams it (so TTS overlaps LLM generation), logging
+    # per-segment RTF. When the reply is complete we concatenate every segment
+    # into ONE gapless clip and play it — the browser <audio> can't append, so a
+    # single merged clip is how we get a gapless long reply. Replies are brief
+    # now (Task 1), so synthesizing-then-playing keeps first-audio latency low.
+    seg_q: "queue.Queue" = queue.Queue()
+    produced: list[tuple[int, str, float]] = []   # (order, wav_path, audio_dur)
+    synth_compute = [0.0]  # summed per-segment synthesis wall time
 
-    # Stream LLM tokens -> sentences -> synth+play each as soon as it completes.
+    def _producer():
+        while True:
+            item = seg_q.get()
+            if item is None:
+                break
+            order, sentence = item
+            # Bridge B (pre-TTS): flatten any English the LLM dropped into an
+            # Indic sentence into one consistent script before synthesis.
+            spoken = transliterator.normalize_for_tts(sentence) if transliterator else sentence
+            try:
+                ts = time.perf_counter()
+                w, synth_sec, adur = tts.synthesize(spoken, index=order)
+                wall = time.perf_counter() - ts
+                synth_compute[0] += wall
+                rtf = (wall / adur) if adur else 0.0
+                log.info("[tts] segment %d: %.1fs audio in %.2fs (RTF %.2f)%s",
+                         order, adur, wall, rtf, "  ⚠ slower than real-time" if rtf > 1.0 else "")
+                produced.append((order, str(w), adur))
+            except Exception:
+                log.exception("TTS producer failed on segment %d", order)
+
+    pthread = threading.Thread(target=_producer, name="tts-producer", daemon=True)
+    pthread.start()
+
+    def _enqueue(sentence: str):
+        nonlocal idx
+        sentence = _strip_sentinels(sentence)  # never speak [SEND_LINK]/[ESCALATE]
+        if sentence.strip():
+            idx += 1
+            seg_q.put((idx, sentence))
+
+    # Stream LLM tokens -> sentences -> enqueue for the producer to synthesize.
     for token in chunks_gen:
         if ttft is None:
             ttft = time.perf_counter() - t1
         reply += token
         reply_slot.markdown(f"🤖 {_strip_sentinels(reply)}")
         for sentence in chunker.push(token):
-            synth(sentence)
+            _enqueue(sentence)
     for sentence in chunker.flush():
-        synth(sentence)
-    llm_sec = time.perf_counter() - t1 - tts_sec
+        _enqueue(sentence)
+    llm_sec = time.perf_counter() - t1
+    seg_q.put(None)
+    pthread.join()
+
+    # Concatenate all segments (in order) into one gapless clip and play once.
+    produced.sort(key=lambda x: x[0])
+    n_chunks = len(produced)
+    total_audio = sum(a for _, _, a in produced)
+    tts_sec = synth_compute[0]
+    first_audio_at = None
+    if produced:
+        filler_slot.empty()
+        merged = merge_wavs([Path(w) for _, w, _ in produced], gap_s=0.0,
+                            out_path=OUTPUT_DIR / f"reply_{int(time.time())}_{idx:02d}.wav")
+        if merged:
+            st.session_state.session_clips.append(("assistant", str(merged)))
+            first_audio_at = time.perf_counter() - t1
+            slot = CHUNK_SLOTS[st.session_state.chunk_ctr % len(CHUNK_SLOTS)]
+            st.session_state.chunk_ctr += 1
+            with slot:
+                components.html(speaking_html(merged), height=150)
 
     # Fire any document-link send / escalation the LLM requested, then store the
     # clean (marker-free) reply in the transcript.
