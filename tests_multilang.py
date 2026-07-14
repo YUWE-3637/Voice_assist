@@ -437,6 +437,26 @@ def test_all_language_pronunciation_data() -> None:
     )
 
 
+def test_service_documents() -> None:
+    print("Service documents — verified data validates, malformed fails loudly")
+    import document_delivery as dd
+    data = dd.load_service_documents()
+    check("all services have non-empty document lists",
+          all(d.get("documents") for d in data.values()), True)
+    check("GST has 7 documents", len(data["gst"]["documents"]), 7)
+    for bad, why in [
+        ({"x": {"display": "X", "documents": []}}, "empty list"),
+        ({"x": {"display": "", "documents": ["PAN card"]}}, "empty display"),
+        ({"x": {"display": "X", "documents": ["PAN", ""]}}, "empty item"),
+    ]:
+        raised = False
+        try:
+            dd._validate_service_documents(bad)
+        except dd.MalformedServiceData:
+            raised = True
+        check(f"malformed data raises ({why})", raised, True)
+
+
 def main() -> int:
     test_task1_language_detection()
     test_task2_voice_continuity()
@@ -445,6 +465,7 @@ def main() -> int:
     test_issue1_runaway_guards()
     test_language_keyed_normalization()
     test_all_language_pronunciation_data()
+    test_service_documents()
     print()
     if _failures:
         print(f"FAILED: {_failures} check(s) failed.")

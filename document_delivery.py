@@ -24,12 +24,49 @@ _DOCS_PATH = Path(__file__).resolve().parent / "service_documents.json"
 _docs_cache: Optional[dict] = None
 
 
+class MalformedServiceData(ValueError):
+    """Raised when a service's verified document data is malformed/incomplete —
+    so bad data fails loudly at load time rather than being spoken to a
+    customer as a nonsense requirement."""
+
+
+def _validate_service_documents(data: dict) -> None:
+    """Every service entry must have a non-empty `display` string and a
+    non-empty `documents` list of non-empty strings. Fails loudly listing all
+    problems (Task 5) instead of letting a corrupt/incomplete entry be read out.
+    """
+    problems: list[str] = []
+    for key, entry in data.items():
+        if not isinstance(entry, dict):
+            problems.append(f"{key}: not an object")
+            continue
+        display = entry.get("display")
+        if not isinstance(display, str) or not display.strip():
+            problems.append(f"{key}: missing/empty 'display'")
+        docs = entry.get("documents")
+        if not isinstance(docs, list) or not docs:
+            problems.append(f"{key}: missing/empty 'documents' list")
+            continue
+        for i, d in enumerate(docs):
+            if not isinstance(d, str) or not d.strip():
+                problems.append(f"{key}: document #{i + 1} is empty/not a string")
+            elif len(d.strip()) < 3:
+                problems.append(f"{key}: document #{i + 1} looks truncated: {d!r}")
+    if problems:
+        raise MalformedServiceData(
+            "service_documents.json has malformed entries: " + "; ".join(problems)
+        )
+
+
 def load_service_documents(path: Path | str = _DOCS_PATH) -> dict:
-    """Load (and cache) the verified service->documents data."""
+    """Load, validate, and cache the verified service->documents data. Raises
+    MalformedServiceData if any entry is malformed/incomplete."""
     global _docs_cache
     if _docs_cache is None:
         with open(path, encoding="utf-8") as f:
-            _docs_cache = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+            data = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+        _validate_service_documents(data)
+        _docs_cache = data
     return _docs_cache
 
 
