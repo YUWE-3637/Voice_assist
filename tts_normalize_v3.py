@@ -382,13 +382,25 @@ def _script_range_for(lang: str):
     return SCRIPT_RANGES.get(lang)
 
 
+class ResidualLatinError(ValueError):
+    """Raised when Latin text would reach an Indic TTS voice — which can't
+    pronounce it, producing garbled audio. This should be impossible after
+    `normalize_for_voice` (transliterate_latin guarantees no bare Latin), so it
+    firing means the transliteration pipeline regressed or was bypassed."""
+
+
 def validate_normalized(text: str, lang: str) -> list[str]:
     """Return residual tokens NOT in `lang`'s script/allowed punctuation (Req 6).
 
     Residuals are runs of Latin letters, runs of digits, or individual stray
-    symbols — anything the Indic voice can't pronounce in-language. Logs a
-    WARNING listing them (does not raise: a stray char should degrade, not
-    crash, one segment). Always returns [] for non-Indic `lang`.
+    symbols — anything the Indic voice can't pronounce in-language.
+
+    FAILS LOUDLY (Task 1): residual **Latin** raises `ResidualLatinError` — an
+    Indic voice reading Latin is the exact garbled-audio bug, and since
+    normalization guarantees no Latin survives, its presence is a real
+    regression that must not be spoken. Residual digits/symbols are logged at
+    ERROR (they degrade rather than crash). Always returns [] for non-Indic
+    `lang`.
     """
     rng = _script_range_for(lang)
     if lang not in INDIC_TTS_LANGS or rng is None:
@@ -425,10 +437,18 @@ def validate_normalized(text: str, lang: str) -> list[str]:
     flush()
 
     if residuals:
-        log.warning(
-            "residual non-%s tokens after normalization: %r | text=%r",
-            lang, residuals, text[:120],
-        )
+        latin = [r for r in residuals if r and ("a" <= r[0].lower() <= "z")]
+        other = [r for r in residuals if r not in latin]
+        if other:
+            log.error(
+                "residual non-%s tokens after normalization (digits/symbols reach "
+                "the Indic voice): %r | text=%r", lang, other, text[:120],
+            )
+        if latin:
+            raise ResidualLatinError(
+                f"Latin text {latin!r} would reach the {lang!r} voice — it cannot "
+                f"pronounce Latin. Normalization/transliteration failed. text={text[:120]!r}"
+            )
     return residuals
 
 

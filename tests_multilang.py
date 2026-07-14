@@ -299,12 +299,16 @@ def test_language_keyed_normalization() -> None:
     check("markdown stripped", tts_normalize.strip_unsupported("**GST** _ok_"), "GST ok")
     check("emoji stripped", tts_normalize.strip_unsupported("நன்றி 😊"), "நன்றி")
 
-    # Residual validation flags leftover Latin/digits for an Indic segment.
-    check(
-        "residual Latin/digits detected",
-        tts_normalize.validate_normalized("இது test123", "ta"),
-        ["test", "123"],
-    )
+    # Residual validation now FAILS LOUDLY (Task 1): Latin destined for an Indic
+    # voice raises; digits/symbols are error-logged and returned.
+    raised = False
+    try:
+        tts_normalize.validate_normalized("இது test123", "ta")
+    except tts_normalize.ResidualLatinError:
+        raised = True
+    check("residual Latin raises ResidualLatinError", raised, True)
+    check("residual digits/symbols returned (no raise, error-logged)",
+          tts_normalize.validate_normalized("இது 123", "ta"), ["123"])
     check("clean native text has no residuals", tts_normalize.validate_normalized("இது நன்று", "ta"), [])
 
     # Currency expands in the sentence's own language (Rs doesn't force English).
@@ -357,6 +361,22 @@ def test_all_language_pronunciation_data() -> None:
         out = nfv("GST registration DSC document", lang)
         has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in out)
         check(f"{lang}: no bare Latin", has_latin, False)
+
+    # Regression (Task 1): the real garbled GST-documents sample must leave ZERO
+    # Latin for the Tamil voice, and validate_normalized must RAISE on any Latin.
+    gst_sample = ("சிம்பிளா சொல்லணும்னா, G S T registration-க்கு உங்களுக்கு சில டாக்குமெண்ட்ஸ் தேவை. "
+                  "விண்ணப்பதாரரின் PAN கார்ட், Aadhaar கார்ட், ஒரு passport-size photo, "
+                  "incorporation certificate அல்லது partnership deed, No Objection Certificate, "
+                  "ஒரு bank statement. இந்த documents upload பண்ண ஒரு secure link அனுப்புகிறேன்.")
+    out = nfv(gst_sample, "ta")
+    check("GST sample: zero Latin reaches the Tamil voice",
+          any("a" <= c.lower() <= "z" for c in out), False)
+    raised = False
+    try:
+        tts_normalize.validate_normalized("please upload வணக்கம்", "ta")
+    except tts_normalize.ResidualLatinError:
+        raised = True
+    check("validate_normalized raises on residual Latin for an Indic voice", raised, True)
 
     # "AI" is said as letters (A-I), never the word "ayee". Covered per language.
     check("English AI -> letters", nfv("AI", "en"), "ay eye")
