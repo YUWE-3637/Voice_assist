@@ -190,18 +190,19 @@ def plan_segment_voices(
     n = len(segments)
     voices: list[str] = []
     for i, (_text, lang) in enumerate(segments):
-        if not shorts[i]:
-            voices.append(lang)
-            continue
-        # An Indic short fragment ALWAYS keeps its own language — native script
-        # spoken by the English voice is gibberish (this was the "Tamil words
-        # voiced by the English speaker" overlap). Only English fragments borrow.
+        # An Indic segment (any length) ALWAYS keeps its own language — native
+        # script spoken by the English voice is gibberish.
         if lang != FALLBACK_LANG:
             voices.append(lang)
             continue
-        # Short English fragment: fold into the nearest substantial neighbour,
-        # else the (Indic-preferring) dominant language, so inline English is
-        # spoken by the surrounding voice instead of switching speakers.
+        # An ENGLISH segment folds into the nearest substantial neighbour, else
+        # the (Indic-preferring) dominant language — regardless of the English
+        # segment's own length. Folding only SHORT English left a longer English
+        # phrase ("No Objection Certificate for the business address") on the
+        # English voice as raw Latin inside an otherwise-Hindi reply; now every
+        # English run in an Indic-dominant reply is voiced by (and transliterated
+        # into) that Indic voice, so zero Latin reaches TTS. A genuinely English
+        # reply still stays English (its neighbours/dominant are English).
         borrowed = None
         for d in range(1, n):
             prev_i, next_i = i - d, i + d

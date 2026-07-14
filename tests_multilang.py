@@ -133,6 +133,16 @@ def test_task2_voice_continuity() -> None:
         ["ta", "ta"],
     )
 
+    # Regression: a SUBSTANTIAL English phrase inside a Hindi reply must also fold
+    # into the Hindi voice (zero Latin reaches TTS), not stay on the English voice.
+    LONG_HI = "यह हिंदी में एक लंबा वाक्य है जो छोटी सीमा से काफ़ी अधिक लंबा है और मुख्य है"
+    subst = [(LONG_HI, "hi"), ("No Objection Certificate for the business address", "en")]
+    check(
+        "substantial English folds into the dominant Hindi voice",
+        plan_segment_voices(subst, mode="unified"),
+        ["hi", "hi"],
+    )
+
     check(
         "empty input -> empty plan",
         plan_segment_voices([], mode="unified"),
