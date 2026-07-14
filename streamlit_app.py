@@ -74,7 +74,23 @@ def named_speaker_options() -> list[str]:
 WARM_WHISPER = "small"
 WARM_ATTN: str | None = None
 WELCOME_TEXT = "Hello! I am your voice assistant. How can I help you today?"
-FILLER_TEXT = "One moment, let me check that for you."
+
+
+def _default_filler_text() -> str:
+    """Warm-up filler, sourced from the shared fillers.json (single source of
+    truth) rather than a hardcoded English string. The English variant is used
+    here since this app warms up before any language is known; the live app plays
+    the per-language native fillers per turn."""
+    try:
+        import json
+        from pathlib import Path
+        data = json.load(open(Path(__file__).resolve().parent / "fillers.json", encoding="utf-8"))
+        return data["en"][0]
+    except Exception:
+        return "One moment please."
+
+
+FILLER_TEXT = _default_filler_text()
 
 # Stage labels shown in the live status indicator, in pipeline order.
 STAGE_LISTENING = "Listening"

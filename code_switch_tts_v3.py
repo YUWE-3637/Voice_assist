@@ -576,6 +576,7 @@ class IndicParlerEngine:
         max_chars: int = 240,
         hard_segment: bool = True,
         crossfade_ms: int = 0,
+        normalize: bool = True,
     ):
         """
         text: the transcript to speak (already preprocessed/normalized).
@@ -699,7 +700,9 @@ class IndicParlerEngine:
             # an Indic voice, or English letter-name spelling for the English
             # voice. This is what stops "PAN" -> "paan" and stray English tokens
             # coming out as gibberish when voiced by an Indic speaker.
-            spoken = tts_normalize.normalize_for_voice(segment, speaker_lang)
+            # normalize=False: pinned, hand-tuned text (e.g. fillers) is spoken
+            # verbatim — never run through the lexicon/IndicXlit transliteration.
+            spoken = tts_normalize.normalize_for_voice(segment, speaker_lang) if normalize else segment
             if not _is_meaningful_segment(spoken):
                 # Normalization emptied the segment (was pure symbols) — skip so
                 # the model is never handed junk as its last input (Issue 1).

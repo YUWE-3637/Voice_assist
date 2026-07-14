@@ -57,6 +57,7 @@ log = get_logger(__name__)
 OUTPUT_DIR = Path("pipeline_outputs")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 SESSIONS_DIR = OUTPUT_DIR / "sessions"
+FILLERS_PATH = Path(__file__).resolve().parent / "fillers.json"
 TARGET_SR = 16000  # Whisper's expected rate
 
 # Tokenizers fork warning otherwise spams the log during synthesis.
@@ -394,28 +395,39 @@ def load_groq_llm(model: str, system_prompt: str):
     return GroqChat(model=model, system_prompt=system_prompt)
 
 
-# Short acknowledgement lines, pre-synthesized once so there's an INSTANT spoken
-# response while the real reply is being transcribed/generated/synthesized.
-FILLER_TEXTS = {
-    "en": "Sure, one moment please.",
-    "hi": "ठीक है, एक मिनट।",
-    "ta": "சரி, ஒரு நிமிடம்.",
-    "te": "సరే, ఒక్క నిమిషం.",
-    "kn": "ಸರಿ, ಒಂದು ನಿಮಿಷ.",
-    "ml": "ശരി, ഒരു നിമിഷം.",
-}
+# Instant acknowledgement lines: native-script, loanword-free, hand-tuned, with
+# 2-3 variants per language (fillers.json). They repeat every turn, so zero
+# loanwords = zero pronunciation risk, and they are synthesized RAW (never run
+# through IndicXlit/normalization). See fillers.json.
+@st.cache_resource(show_spinner=False)
+def load_filler_texts() -> dict:
+    import json
+    with open(FILLERS_PATH, encoding="utf-8") as f:
+        return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+
 
 @st.cache_resource(show_spinner="Caching instant filler audio…")
 def load_fillers(gender: str) -> dict:
+    """Pre-synthesize every filler variant per language for this gender's speaker
+    (raw, unnormalized). Returns {lang: [wav_path, ...]}. Cached per gender, and
+    the speaker per language is resolved from that gender — so it's effectively
+    keyed per (language, speaker)."""
     engine = load_tts()
     engine.gender = gender
-    out: dict[str, str] = {}
-    for i, (lang, txt) in enumerate(FILLER_TEXTS.items(), start=9100):
-        try:
-            w, _, _ = engine.synthesize(txt, index=i)
-            out[lang] = str(w)
-        except Exception:
-            pass
+    texts = load_filler_texts()
+    out: dict[str, list[str]] = {}
+    idx = 9100
+    for lang, variants in texts.items():
+        wavs: list[str] = []
+        for txt in variants:
+            try:
+                w, _, _ = engine.synthesize(txt, index=idx, raw=True)  # raw: no transliteration
+                wavs.append(str(w))
+            except Exception:
+                pass
+            idx += 1
+        if wavs:
+            out[lang] = wavs
     return out
 
 
@@ -1048,7 +1060,12 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
             flang = detect_lang(text, default="en")
         except Exception:
             flang = "en"
-    fwav = fillers.get(flang) or fillers.get("en")
+    # fillers[lang] is a list of pre-cached native variants; rotate through them
+    # so the same line doesn't repeat every turn.
+    variants = fillers.get(flang) or fillers.get("en") or []
+    fwav = None
+    if variants:
+        fwav = variants[st.session_state.chunk_ctr % len(variants)]
     if play_filler and fwav:
         with filler_slot:
             components.html(speaking_html(Path(fwav)), height=150)

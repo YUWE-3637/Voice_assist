@@ -40,13 +40,13 @@ class CodeSwitchTTS:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self._cache: dict[tuple, str] = {}  # (text, voice params) -> wav path
 
-    def synthesize(self, text: str, index: int) -> tuple[Path, float, float]:
+    def synthesize(self, text: str, index: int, raw: bool = False) -> tuple[Path, float, float]:
         # Cache by the exact text + voice params: repeated phrases (fillers,
         # "which entity type…", confirmations) come back instantly (synth_sec=0)
         # instead of paying ~10s of Parler synthesis again.
         cache_key = (
             text, self.gender, self.speaker_name, self.description,
-            self.code_switch_voice_mode, self.segment_gap, self.crossfade_ms,
+            self.code_switch_voice_mode, self.segment_gap, self.crossfade_ms, raw,
         )
         cached = self._cache.get(cache_key)
         if cached and Path(cached).exists():
@@ -54,22 +54,26 @@ class CodeSwitchTTS:
             dur = info.frames / info.samplerate if info.samplerate else 0.0
             return Path(cached), 0.0, dur
 
-        # Speak any numbered list ("1. 2. 3.") as natural ordinals in the text's
-        # language BEFORE number normalization turns the bare digits into cardinals
-        # (Task 4). Keyed on the detected language of this text/chunk.
-        text = tts_normalize.speak_enumerations(text, tts_normalize.detect_lang(text, default="en"))
-
-        # expand_acronyms_flag=False: acronym/loanword spelling now happens
-        # per segment inside the engine, keyed on each segment's VOICE language
-        # (English letters for the English voice, native script for an Indic
-        # voice). Pre-spelling here would force the English form on every voice.
-        normalized = tts_normalize.preprocess(
-            text,
-            expand_acronyms_flag=False,
-            normalize_numbers=True,
-            default_lang="en",
-            segment_before_numbers=True,
-        )
+        if raw:
+            # Pinned, hand-tuned text (fillers): speak verbatim — no enumeration
+            # rewrite, no number/acronym normalization, no IndicXlit transliteration.
+            normalized = text
+        else:
+            # Speak any numbered list ("1. 2. 3.") as natural ordinals in the text's
+            # language BEFORE number normalization turns the bare digits into cardinals
+            # (Task 4). Keyed on the detected language of this text/chunk.
+            text = tts_normalize.speak_enumerations(text, tts_normalize.detect_lang(text, default="en"))
+            # expand_acronyms_flag=False: acronym/loanword spelling now happens
+            # per segment inside the engine, keyed on each segment's VOICE language
+            # (English letters for the English voice, native script for an Indic
+            # voice). Pre-spelling here would force the English form on every voice.
+            normalized = tts_normalize.preprocess(
+                text,
+                expand_acronyms_flag=False,
+                normalize_numbers=True,
+                default_lang="en",
+                segment_before_numbers=True,
+            )
         out_path = self.output_dir / f"turn_audio_{int(time.time())}_{index:02d}.wav"
 
         start = time.perf_counter()
@@ -82,6 +86,7 @@ class CodeSwitchTTS:
             code_switch_voice_mode=self.code_switch_voice_mode,
             segment_gap=self.segment_gap,
             crossfade_ms=self.crossfade_ms,
+            normalize=not raw,
         )
         synth_sec = time.perf_counter() - start
 
