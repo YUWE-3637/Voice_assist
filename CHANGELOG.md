@@ -3,6 +3,41 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-14 — branch `fix/webrtc-pipeline-and-intro`
+
+Document-flow TTS normalization: the long, term-dense Tamil/Hindi document
+replies were coming out garbled (mixed Latin/native script, an incoherent
+"cancelled cheque" line, robotic "1. 2. 3." lists).
+
+### Doc-flow TTS: no Latin to an Indic voice, correct terms, natural lists
+- **Files:** `tts_normalize_v3.py`, `tts_adapter.py`, `code_switch_tts_v3.py`,
+  `live_assistant.py`, `gen_pronunciation_data.py`, `pronunciation_lexicon.json`,
+  `transliteration_map.json`, `document_delivery.py`, `tests_multilang.py`
+- Audit finding: **every TTS path already applies normalization** — the causes
+  were LLM-side transliteration + rough auto-transliteration + silent validation,
+  not a missing normalizer.
+  - **Task 1:** `validate_normalized()` now RAISES `ResidualLatinError` when Latin
+    would reach an Indic voice (regression tripwire; digits/symbols error-logged).
+  - **Task 2:** the LLM must write English loanwords in plain **Latin** and NOT
+    transliterate them itself; the normalizer owns all transliteration
+    deterministically. This alone fixed the item-7 garble (`cancelled cheque`).
+  - **Task 3:** pinned the document vocabulary (no/objection/incorporation/
+    partnership/deed/size/statement/electricity/bill/rent/upload/secure/applicant/
+    cancelled/cheque/owner/aadhaar) as curated loanwords per language, so terms
+    render correctly instead of via IndicXlit's rough guess.
+  - **Task 4:** numbered lists are spoken as natural ordinals per language
+    (`speak_enumerations`, wired into the shared adapter) + the prompt forbids
+    `1. 2. 3.`; non-list numbers (No. 5, "2 months") are untouched.
+  - **Task 5:** the GST data was NOT corrupt (confirmed); added a loud validator
+    (`MalformedServiceData`) rejecting malformed/incomplete entries at load.
+  - **Follow-up:** substantial English phrases inside an Indic reply now also fold
+    into the Indic voice, so a Tamil/Hindi reply is voiced entirely in that
+    language — zero Latin reaches TTS.
+- **Verified:** the GST-documents request in **both Tamil and Hindi** yields zero
+  Latin and zero ASCII digits reaching TTS, zero English-voice segments, correct
+  domain-term pronunciations, natural spoken ordinals, and a coherent item 7
+  (`கேன்சல்ட் செக்`). Full `tests_multilang.py` suite passes.
+
 ## 2026-07-13 — branch `fix/webrtc-pipeline-and-intro`
 
 Live-testing round. A baseline session (`pipeline_outputs/sessions/20260713_064233`,
@@ -83,36 +118,6 @@ phases + four independent tasks, each its own commit.
   Control markers `[SEND_LINK:<key>]`/`[ESCALATE]` are stripped from speech and
   fire the action. Verified: FSSAI query returns the exact verified doc list + a
   link-send, with no ID asked by voice.
-
-### Doc-flow TTS: no Latin to an Indic voice, correct terms, natural lists
-- **Files:** `tts_normalize_v3.py`, `tts_adapter.py`, `code_switch_tts_v3.py`,
-  `live_assistant.py`, `gen_pronunciation_data.py`, `pronunciation_lexicon.json`,
-  `transliteration_map.json`, `document_delivery.py`, `tests_multilang.py`
-- The document-collection flow produced garbled Tamil audio (mixed Latin/native
-  script, item-7 nonsense). Audit finding: **every TTS path already applies
-  normalization** — the causes were LLM-side transliteration + rough
-  auto-transliteration + silent validation, not a missing normalizer.
-  - **Task 1:** `validate_normalized()` now RAISES `ResidualLatinError` when Latin
-    would reach an Indic voice (regression tripwire; digits/symbols error-logged).
-  - **Task 2:** the LLM must write English loanwords in plain **Latin** and NOT
-    transliterate them itself; the normalizer owns all transliteration
-    deterministically. This alone fixed the item-7 garble (`cancelled cheque`).
-  - **Task 3:** pinned the document vocabulary (no/objection/incorporation/
-    partnership/deed/size/statement/electricity/bill/rent/upload/secure/applicant/
-    cancelled/cheque/owner/aadhaar) as curated loanwords per language, so terms
-    render correctly instead of via IndicXlit's rough guess.
-  - **Task 4:** numbered lists are spoken as natural ordinals per language
-    (`speak_enumerations`, wired into the shared adapter) + the prompt forbids
-    `1. 2. 3.`; non-list numbers (No. 5, "2 months") are untouched.
-  - **Task 5:** the GST data was NOT corrupt (confirmed); added a loud validator
-    (`MalformedServiceData`) rejecting malformed/incomplete entries at load.
-  - **Follow-up:** substantial English phrases inside an Indic reply now also fold
-    into the Indic voice, so a Tamil/Hindi reply is voiced entirely in that
-    language — zero Latin reaches TTS.
-- **Verified:** the GST-documents request in **both Tamil and Hindi** yields zero
-  Latin and zero ASCII digits reaching TTS, zero English-voice segments, correct
-  domain-term pronunciations, natural spoken ordinals, and a coherent item 7
-  (`கேன்சல்ட் செக்`). Full `tests_multilang.py` suite passes.
 
 ### Fixes from the live Tamil+English verification session
 - **Files:** `tts_normalize_v3.py`, `code_switch_tts_v3.py`, `tests_multilang.py`
