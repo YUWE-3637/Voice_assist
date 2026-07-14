@@ -54,6 +54,11 @@ class CodeSwitchTTS:
             dur = info.frames / info.samplerate if info.samplerate else 0.0
             return Path(cached), 0.0, dur
 
+        # Speak any numbered list ("1. 2. 3.") as natural ordinals in the text's
+        # language BEFORE number normalization turns the bare digits into cardinals
+        # (Task 4). Keyed on the detected language of this text/chunk.
+        text = tts_normalize.speak_enumerations(text, tts_normalize.detect_lang(text, default="en"))
+
         # expand_acronyms_flag=False: acronym/loanword spelling now happens
         # per segment inside the engine, keyed on each segment's VOICE language
         # (English letters for the English voice, native script for an Indic
