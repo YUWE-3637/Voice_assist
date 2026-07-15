@@ -3,6 +3,58 @@
 A running log of changes made to this codebase, newest first. Each entry notes
 the date, the files touched, what changed, and why.
 
+## 2026-07-15 — branch `fix/codeswitch-english-voice`
+
+### Code-switch document-list distortion — fixed (single voice preserved)
+Root-caused by ASR-ing the saved session audio (`pipeline_outputs/sessions/…`)
+back against the transcript: the garble was NOT a voice-routing problem. Two
+real causes, both fixed while keeping the whole reply on one voice:
+- **Spaced acronyms.** The text emits `G S T` / `N O C`, which miss the curated
+  lexicon keys (`GST`→ஜி எஸ் டி, `NOC`→என் ஓ சி) and fall through to rough
+  per-letter transliteration (`ன் ஒ க்` gibberish). New
+  `collapse_spaced_acronyms()` in `tts_normalize_v3.py` collapses `G S T`→`GST`
+  before lexicon lookup so the curated spelling wins.
+- **Long dense segments babble.** A ~67-char transliteration-heavy segment
+  degrades into babble in Parler while ≤43-char runs are clean. Added an adaptive
+  cap (`_segment_char_cap`, `TTS_MAX_TRANSLIT_CHARS=42`) in `code_switch_tts_v3.py`
+  so Latin-dense segments split into the clean zone; pure-native keeps 180.
+Verified by re-synthesizing + ASR (Tamil & Hindi): document terms now
+intelligible, all on the single session voice. Regression tests added
+(`tests_multilang.py`).
+
+### pipeline_outputs reorg
+Per-turn WAVs sorted into `input/` (mic + utterances) and `output/` (TTS
+segments, merged replies); `verify/` for test clips; `sessions/` + `cache/`
+untouched. `live_assistant.py`, `streamlit_app.py`, `verify_tts_normalization.py`
+now write to the subdirs; the existing ~1300 flat files were migrated.
+
+### Per-component pipeline timing + resource log
+New `stage_timing.py` (thread-safe per-turn ledger). The `[turn]` log now breaks
+down every stage — vad / asr / route / xlit / llm / tts_norm / tts_gen / merge —
+plus a copy of the live resource stats (CPU/RAM/GPU/VRAM), to locate the latency
+bottleneck. Instrumented VAD (`audio_capture.py`), the engine's normalize-vs-
+Parler-generate split (`code_switch_tts_v3.py`), and the turn flow
+(`live_assistant.py`). Sidebar resource display unchanged.
+
+### WhatsApp-style transcript
+`live_assistant.py`: the conversation now renders as chat bubbles (caller
+right/green, assistant left/grey) with a per-message timestamp, replacing the
+stacked `st.chat_message` layout. HTML-escaped, dark-mode aware.
+
+### TTS latency investigation — torch.compile ruled out (negative result)
+Confirmed the model is `ai4bharat/indic-parler-tts`: ~938M params (Parler-TTS
+*Mini* scale, not Large), bf16 + flash-attention already on the decoder.
+Bottleneck = the autoregressive DAC decode (RTF ~1.3, but GPU contention with the
+Windows workload swings it ±16%). Prototyped static-cache + `torch.compile`:
+static cache needs a version shim (`parler_tts 0.2.2` vs `transformers 4.46`
+`max_batch_size`→`batch_size`), gives no speedup alone, and *changes* the audio
+(EOS/length); compile without static cache = ~5% (inside the contention noise)
+and still alters output. Verdict: don't pursue compile on this env — leverage is
+reducing GPU contention + in-code encoder-output caching / sentence batching.
+Investigation only, no runtime code changed. (Also filed: a voice-aware crossfade
+guard for later — the 80ms `_join_segments` crossfade could bleed two speakers if
+voice-switching ever returns; currently masked by the single-voice fix.)
+
 ## 2026-07-14 — branch `fix/webrtc-pipeline-and-intro`
 
 ### Conversational audio & register (6 fixes)
