@@ -1,3 +1,11 @@
+"""
+Audio I/O utilities for recording and playing back audio.
+
+This module provides utilities for recording audio from a microphone and playing back audio files.
+"""
+
+# audio_io.py
+
 from __future__ import annotations
 
 import logging
@@ -13,11 +21,16 @@ log = logging.getLogger("voice_pipeline.audio")
 class AudioIO:
     """Microphone recording and WAV playback helpers."""
 
-    def __init__(self, sample_rate: int = 16000, playback: bool = True) -> None:
+    def __init__(self, sample_rate: int = 16000, playback: bool = True) -> None: 
+        # sample rate for audio recording and playback 
+        # default is 16kHz which is good for most voice applications
         self.sample_rate = sample_rate
+        # whether to enable playback
+        # default is True to enable playback
         self.playback = playback
 
     def record_to_file(self, seconds: float, out_path: Path) -> tuple[Path, float]:
+        """Record audio for a fixed duration and save to file."""
         if seconds <= 0:
             raise ValueError("Recording duration must be > 0")
         try:

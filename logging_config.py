@@ -31,7 +31,6 @@ def setup_logging(
     force: bool = False,
 ) -> logging.Logger:
     """Configure the ``voice_pipeline`` logger once and return it.
-
     Safe to call multiple times; subsequent calls are no-ops unless ``force`` is
     True. ``level`` may be a string ("DEBUG") or a logging constant; when None it
     falls back to the LOG_LEVEL env var, then INFO.
