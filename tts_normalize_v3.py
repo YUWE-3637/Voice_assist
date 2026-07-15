@@ -528,15 +528,33 @@ def warn_uncovered_acronyms(text: str, lang: str) -> list[str]:
     return uncovered
 
 
+_SPACED_ACRONYM_RE = re.compile(r"(?<![A-Za-z])(?:[A-Z]\s+){1,}[A-Z](?![A-Za-z])")
+
+
+def collapse_spaced_acronyms(text: str) -> str:
+    """Collapse a run of single capital letters separated by spaces ("G S T",
+    "N O C", "T M") into one token ("GST", "NOC", "TM").
+
+    The pronunciation lexicon is keyed on the unspaced form (GST -> "ஜி எஸ் டி",
+    NOC -> "என் ஓ சி"). A spaced acronym misses that key and falls through to
+    rough PER-LETTER abugida transliteration — "N O C" -> "ன் ஒ க்", "G S T" ->
+    "க் ஸ் ட்" — which Parler renders as gibberish (the doc-list distortion).
+    Collapsing first lets the curated spelling win. Single stray capitals ("I",
+    "A") are left alone (the run must be 2+ letters).
+    """
+    return _SPACED_ACRONYM_RE.sub(lambda m: re.sub(r"\s+", "", m.group(0)), text)
+
+
 def normalize_for_voice(text: str, lang: str) -> str:
     """Full per-segment normalization keyed on the segment's VOICE language.
 
     This is the safety net applied just before synthesis, once the target
     language of a segment is known:
       1. strip markdown/emoji/symbols (Req 4),
-      2. for an Indic voice: pronunciation lexicon (Req 3) then Latin->native
+      2. collapse spaced acronyms so curated spellings match (G S T -> GST),
+      3. for an Indic voice: pronunciation lexicon (Req 3) then Latin->native
          transliteration (Req 1), then residual validation/logging (Req 6),
-      3. for the English voice: pronunciation lexicon first too (e.g. PAN said
+      4. for the English voice: pronunciation lexicon first too (e.g. PAN said
          as the word "pan", not letter-spelled "pee ay en" — matching how
          every Indic language already treats it), then expand_acronyms() for
          anything not curated.
@@ -544,6 +562,7 @@ def normalize_for_voice(text: str, lang: str) -> str:
     so they are not repeated here.
     """
     text = strip_unsupported(text)
+    text = collapse_spaced_acronyms(text)
     # Coverage guard: warn (don't fail) on any acronym without a curated
     # pronunciation for this voice language, before it's spelled/synthesized.
     warn_uncovered_acronyms(text, lang)

@@ -29,7 +29,8 @@ from logging_config import setup_logging
 
 setup_logging()
 
-OUT = Path("pipeline_outputs")
+OUT = Path("pipeline_outputs") / "verify"
+OUT.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(exist_ok=True)
 
 # (label, raw_text, default_lang) — default_lang seeds number/segment language.

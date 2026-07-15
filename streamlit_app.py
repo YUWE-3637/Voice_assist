@@ -47,6 +47,11 @@ log = get_logger(__name__)
 
 OUTPUT_DIR = Path("pipeline_outputs")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+# Role-sorted subdirs: user input -> input/, synthesized TTS -> output/.
+INPUT_DIR = OUTPUT_DIR / "input"
+TTS_OUT_DIR = OUTPUT_DIR / "output"
+INPUT_DIR.mkdir(parents=True, exist_ok=True)
+TTS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 GREETING_DIR = OUTPUT_DIR / "cache"
 GREETING_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -147,7 +152,7 @@ def _get_tts(attn_implementation: str | None):
         if key in _CACHE:
             return _CACHE[key]
     from tts_adapter import CodeSwitchTTS
-    obj = CodeSwitchTTS(attn_implementation=attn_implementation or None, output_dir=OUTPUT_DIR)
+    obj = CodeSwitchTTS(attn_implementation=attn_implementation or None, output_dir=TTS_OUT_DIR)
     with _CACHE_LOCK:
         _CACHE[key] = obj
     return obj
@@ -228,7 +233,7 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.25) -> Path | None:
         blocks.append(audio)
         blocks.append(np.zeros(int(sr * gap_s), dtype="float32"))
     merged = np.concatenate(blocks[:-1]) if len(blocks) > 1 else blocks[0]
-    out = OUTPUT_DIR / f"merged_{int(time.time())}.wav"
+    out = TTS_OUT_DIR / f"merged_{int(time.time())}.wav"
     sf.write(str(out), merged, sr)
     return out
 
@@ -539,7 +544,7 @@ run = st.button("▶️ Run pipeline", type="primary", disabled=audio_blob is No
 
 if run and audio_blob is not None:
     suffix = Path(getattr(audio_blob, "name", "rec.wav")).suffix or ".wav"
-    in_path = OUTPUT_DIR / f"input_{int(time.time())}{suffix}"
+    in_path = INPUT_DIR / f"input_{int(time.time())}{suffix}"
     in_path.write_bytes(audio_blob.getvalue())
 
     status_box = st.status(f"{STAGE_LISTENING} — audio captured", expanded=True)

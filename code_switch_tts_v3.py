@@ -32,6 +32,7 @@ from pathlib import Path
 import tts_normalize_v3 as tts_normalize
 from segmenter_v3 import segment_by_language, _split_long_run
 from logging_config import get_logger
+from stage_timing import TURN
 
 log = get_logger(__name__)
 
@@ -90,6 +91,31 @@ TTS_TOKENS_CAP = 1500
 # Keep each TTS generation sentence-sized so no single decode runs long enough
 # to degrade.
 TTS_MAX_SEGMENT_CHARS = 180
+
+# A segment that is dense with Latin (English document terms transliterated into
+# native script — "photo, proof of business, address proof, ஒரு N O C, மற்றும்")
+# degrades into babble well before the 180-char cap: measured, a ~67-char dense
+# run comes out as gibberish while ~43-char runs of the same kind are clean.
+# Such segments are split to this tighter cap so each decode stays in the clean
+# zone. Pure-native runs keep the 180 cap. Density = share of alphabetic chars
+# that are Latin (they become the hardest, least-in-distribution phonemes for an
+# Indic voice).
+TTS_MAX_TRANSLIT_CHARS = 42
+TTS_TRANSLIT_DENSITY = 0.30
+
+
+def _translit_density(text: str) -> float:
+    """Fraction of a segment's alphabetic characters that are Latin (0..1)."""
+    latin = sum(1 for c in text if ("A" <= c <= "Z") or ("a" <= c <= "z"))
+    alpha = sum(1 for c in text if c.isalpha())
+    return latin / alpha if alpha else 0.0
+
+
+def _segment_char_cap(text: str) -> int:
+    """Tighter split cap for transliteration-dense segments, else the default."""
+    if _translit_density(text) >= TTS_TRANSLIT_DENSITY:
+        return TTS_MAX_TRANSLIT_CHARS
+    return TTS_MAX_SEGMENT_CHARS
 
 
 def _token_budget(text: str) -> int:
@@ -624,7 +650,7 @@ class IndicParlerEngine:
         # runs long enough to degrade into babble.
         split: list[tuple[str, str, float]] = []
         for seg_text, seg_lang, seg_gap in segments:
-            pieces = _split_long_run(seg_text, max_chars=TTS_MAX_SEGMENT_CHARS)
+            pieces = _split_long_run(seg_text, max_chars=_segment_char_cap(seg_text))
             for j, piece in enumerate(pieces):
                 # only the last piece keeps the segment's trailing gap
                 split.append((piece, seg_lang, seg_gap if j == len(pieces) - 1 else 0.0))
@@ -702,7 +728,8 @@ class IndicParlerEngine:
             # coming out as gibberish when voiced by an Indic speaker.
             # normalize=False: pinned, hand-tuned text (e.g. fillers) is spoken
             # verbatim — never run through the lexicon/IndicXlit transliteration.
-            spoken = tts_normalize.normalize_for_voice(segment, speaker_lang) if normalize else segment
+            with TURN.track("tts_norm"):  # lexicon + Latin->native xlit (Bridge B)
+                spoken = tts_normalize.normalize_for_voice(segment, speaker_lang) if normalize else segment
             if not _is_meaningful_segment(spoken):
                 # Normalization emptied the segment (was pure symbols) — skip so
                 # the model is never handed junk as its last input (Issue 1).
@@ -712,7 +739,8 @@ class IndicParlerEngine:
             # Issue 1: scale the decode budget to the SPOKEN text's length, then
             # trim any trailing low-energy babble the model appends at the end.
             budget = _token_budget(spoken)
-            raw = self._generate_array(spoken, desc, max_new_tokens=budget)
+            with TURN.track("tts_gen"):  # Parler autoregressive decode (the hot path)
+                raw = self._generate_array(spoken, desc, max_new_tokens=budget)
             trimmed = self._trim_trailing(raw, sampling_rate)
             audio = self._edge_fade(trimmed, sampling_rate)
             seg_audio.append(audio)

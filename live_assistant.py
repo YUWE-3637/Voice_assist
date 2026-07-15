@@ -49,6 +49,7 @@ from system_prompts import REGISTER_MODERN, REGISTER_FORMAL, language_register_i
 from code_switch_tts_v3 import load_speakers_registry
 from indic_transliteration import get_transliterator
 from resource_monitor import ResourceMonitor, render_sidebar
+from stage_timing import TURN
 from audio_capture import RingBuffer, VADEndpointer, CaptureState, CaptureWorker
 
 setup_logging()
@@ -56,6 +57,13 @@ log = get_logger(__name__)
 
 OUTPUT_DIR = Path("pipeline_outputs")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+# Sort per-turn WAVs by role: user mic/utterances -> input/, synthesized TTS
+# replies -> output/. Keeps pipeline_outputs/ browsable instead of thousands of
+# flat files. sessions/ and cache/ are separate and untouched.
+INPUT_DIR = OUTPUT_DIR / "input"
+TTS_OUT_DIR = OUTPUT_DIR / "output"
+INPUT_DIR.mkdir(parents=True, exist_ok=True)
+TTS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 SESSIONS_DIR = OUTPUT_DIR / "sessions"
 FILLERS_PATH = Path(__file__).resolve().parent / "fillers.json"
 TARGET_SR = 16000  # Whisper's expected rate
@@ -376,7 +384,7 @@ def load_asr(model_name: str):
 @st.cache_resource(show_spinner="Loading local Indic Parler-TTS (first load is slow)…")
 def load_tts():
     from tts_adapter import CodeSwitchTTS
-    return CodeSwitchTTS(output_dir=OUTPUT_DIR)
+    return CodeSwitchTTS(output_dir=TTS_OUT_DIR)
 
 
 def _log_system_prompt(backend: str, model: str, system_prompt: str) -> None:
@@ -525,7 +533,7 @@ def merge_wavs(paths: list[Path], gap_s: float = 0.2, out_path: Path | None = No
         blocks.append(audio)
         blocks.append(gap)
     merged = np.concatenate(blocks[:-1]) if len(blocks) > 1 else blocks[0]
-    out = out_path or (OUTPUT_DIR / f"reply_{int(time.time())}.wav")
+    out = out_path or (TTS_OUT_DIR / f"reply_{int(time.time())}.wav")
     out.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out), merged, target_sr)
     return out
@@ -542,7 +550,8 @@ def save_session() -> Path | None:
         return None
     session_dir = SESSIONS_DIR / session_id
     audio_path = merge_wavs(clips, gap_s=0.3, out_path=session_dir / "conversation_audio.wav")
-    lines = [f"{'You' if role == 'user' else 'Assistant'}: {text}" for role, text in st.session_state.history]
+    lines = [f"{'You' if role == 'user' else 'Assistant'}: {text}"
+             for role, text, *_ in st.session_state.history]
     (session_dir / "transcript.txt").write_text("\n".join(lines), encoding="utf-8")
     return audio_path
 
@@ -863,10 +872,60 @@ except Exception as exc:
     st.stop()
 
 st.markdown("#### Conversation")
+
+# WhatsApp-style chat: the caller's turns sit on the RIGHT (green), the
+# assistant's on the LEFT (grey), each with a small timestamp underneath — so the
+# two speakers read as a back-and-forth thread instead of one stacked block.
+import html as _htmlmod
+
+st.markdown(
+    """
+    <style>
+    .wa-row{display:flex;margin:3px 0;}
+    .wa-bubble{max-width:78%;padding:7px 11px 4px;border-radius:12px;
+      box-shadow:0 1px 1px rgba(0,0,0,.12);line-height:1.35;word-wrap:break-word;
+      overflow-wrap:anywhere;}
+    .wa-user{background:#dcf8c6;color:#111;border-bottom-right-radius:3px;}
+    .wa-assistant{background:#fff;color:#111;border:1px solid #ececec;
+      border-bottom-left-radius:3px;}
+    .wa-time{font-size:.62rem;color:#7a8a99;text-align:right;margin-top:2px;}
+    @media (prefers-color-scheme: dark){
+      .wa-user{background:#005c4b;color:#e9edef;}
+      .wa-assistant{background:#262d31;color:#e9edef;border-color:#2f3b43;}
+      .wa-time{color:#9fb0bd;}
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def render_message(container, role, text, ts=""):
+    """Render one chat bubble (user=right/green, assistant=left/grey)."""
+    is_user = role == "user"
+    side = "flex-end" if is_user else "flex-start"
+    cls = "wa-user" if is_user else "wa-assistant"
+    body = _htmlmod.escape(text or "").replace("\n", "<br>")
+    tstamp = f"<div class='wa-time'>{_htmlmod.escape(ts)}</div>" if ts else ""
+    container.markdown(
+        f"<div class='wa-row' style='justify-content:{side}'>"
+        f"<div class='wa-bubble {cls}'>{body}{tstamp}</div></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _log_msg(role, text):
+    """Append (role, text, HH:MM) to the display history and return the stamp."""
+    ts = time.strftime("%H:%M")
+    st.session_state.history.append((role, text, ts))
+    return ts
+
+
 transcript_box = st.container()
-for role, text in st.session_state.history:
-    with transcript_box.chat_message("user" if role == "user" else "assistant"):
-        st.markdown(text)
+for _entry in st.session_state.history:
+    _role, _text = _entry[0], _entry[1]
+    _ts = _entry[2] if len(_entry) > 2 else ""
+    render_message(transcript_box, _role, _text, _ts)
 
 # ----------------------------------------------------------------------------
 # Decoupled capture pipeline (Phase 3): the WebRTC callback only resamples and
@@ -1010,7 +1069,7 @@ def _act_on_sentinels(reply: str) -> None:
 
 
 def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
-             prelude: tuple[str, str] | None = None):
+             prelude: tuple[str, str] | None = None, vad_sec: float = 0.0):
     """LLM (stream) -> local TTS for one ALREADY-TRANSCRIBED utterance.
 
     ASR now runs in the background capture worker (off the audio path), so this
@@ -1020,7 +1079,7 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     produced_audio, dur).
     """
     import soundfile as sf
-    in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
+    in_wav = INPUT_DIR / f"utt_{int(time.time())}.wav"
     sf.write(str(in_wav), samples, TARGET_SR)
     audio_secs = samples.size / TARGET_SR
     st.session_state.session_clips.append(("user", str(in_wav)))
@@ -1029,18 +1088,22 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     if not text:
         return None, None, None, 0.0
 
-    st.session_state.history.append(("user", text))
-    with transcript_box.chat_message("user"):
-        st.markdown(text)
+    # Start this turn's stage-timing ledger. VAD + ASR already happened upstream
+    # (in the capture worker) — seed them so the per-turn log shows the WHOLE
+    # pipeline, then every stage below records into the same ledger.
+    TURN.reset()
+    TURN.add("vad", vad_sec)
+    TURN.add("asr", asr_sec)
+
+    render_message(transcript_box, "user", text, _log_msg("user", text))
 
     # Optional one-line prelude (e.g. "I'll continue in Tamil"), spoken before
     # the real reply — never a re-read of the intro.
     if prelude is not None:
         ptext, pwav = prelude
-        st.session_state.history.append(("assistant", ptext))
+        _pts = _log_msg("assistant", ptext)
         llm.history.append({"role": "assistant", "content": ptext})  # seed context
-        with transcript_box.chat_message("assistant"):
-            st.markdown(ptext)
+        render_message(transcript_box, "assistant", ptext, _pts)
         if pwav:
             st.session_state.session_clips.append(("assistant", pwav))
             with reply_slot:
@@ -1049,7 +1112,8 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     # Bridge A (pre-LLM): clean romanized/mixed-script speech into native script
     # before the LLM sees it — also makes the LANGUAGE RULE's language-mirroring
     # unambiguous (a romanized Tamil sentence reads as English to a naive check).
-    llm_input = transliterator.normalize_for_llm(text) if transliterator else text
+    with TURN.track("xlit_llm"):
+        llm_input = transliterator.normalize_for_llm(text) if transliterator else text
 
     # Instant acknowledgement: play a pre-cached filler in the user's language
     # right now, so they hear a response immediately while the real reply is
@@ -1064,7 +1128,8 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     else:
         try:
             from segmenter_v3 import detect_lang
-            flang = detect_lang(text, default="en")
+            with TURN.track("route"):
+                flang = detect_lang(text, default="en")
         except Exception:
             flang = "en"
     # fillers[lang] is a list of pre-cached native variants; rotate through them
@@ -1151,6 +1216,7 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     for sentence in chunker.flush():
         _enqueue(sentence)
     llm_sec = time.perf_counter() - t1
+    TURN.add("llm", llm_sec)  # note: overlaps tts_gen (producer synth as LLM streams)
     seg_q.put(None)
     pthread.join()
 
@@ -1162,8 +1228,9 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     first_audio_at = None
     if produced:
         filler_slot.empty()
-        merged = merge_wavs([Path(w) for _, w, _ in produced], gap_s=0.0,
-                            out_path=OUTPUT_DIR / f"reply_{int(time.time())}_{idx:02d}.wav")
+        with TURN.track("merge"):
+            merged = merge_wavs([Path(w) for _, w, _ in produced], gap_s=0.0,
+                                out_path=TTS_OUT_DIR / f"reply_{int(time.time())}_{idx:02d}.wav")
         if merged:
             st.session_state.session_clips.append(("assistant", str(merged)))
             first_audio_at = time.perf_counter() - t1
@@ -1176,42 +1243,50 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     # clean (marker-free) reply in the transcript.
     _act_on_sentinels(reply)
     reply = _strip_sentinels(reply)
-    st.session_state.history.append(("assistant", reply))
+    _log_msg("assistant", reply)
     # Per-stage timing for the sidebar monitor ("which stage is slow").
     st.session_state.last_stage_note = (
         f"ASR {asr_sec:.1f}s · LLM {llm_sec:.1f}s · TTS {tts_sec:.1f}s"
     )
+    # Full per-turn breakdown: every component's time (VAD -> ASR -> route ->
+    # xlit -> LLM -> TTS normalize -> TTS generate -> merge) so the bottleneck is
+    # obvious, plus a COPY of the live resource stats (also shown in the sidebar).
+    # llm and tts_gen overlap in wall-clock (TTS producer synthesizes as the LLM
+    # streams), so the stage times sum to more than the end-to-end latency.
+    stage_order = ["vad", "asr", "route", "xlit_llm", "llm", "tts_norm", "tts_gen", "merge"]
+    try:
+        res_note = " | " + resmon.sample().format_line()
+    except Exception:
+        res_note = ""
     print(
-        f"[turn] audio {audio_secs:.1f}s | ASR {asr_sec:.1f}s | "
-        f"LLM ttft {ttft or 0:.1f}s/total {llm_sec:.1f}s | "
-        f"TTS {tts_sec:.1f}s ({n_chunks} chunks, first audio at {first_audio_at or 0:.1f}s) | "
-        f"reply {total_audio:.1f}s",
+        f"[turn] audio {audio_secs:.1f}s | {TURN.format_line(stage_order)} "
+        f"| ttft {ttft or 0:.2f}s first-audio {first_audio_at or 0:.1f}s "
+        f"reply {total_audio:.1f}s ({n_chunks} seg){res_note}",
         flush=True,
     )
     return text, reply, n_chunks > 0, total_audio
 
 
-def process_transcript(samples: np.ndarray, text: str, asr_sec: float = 0.0) -> bool:
+def process_transcript(samples: np.ndarray, text: str, asr_sec: float = 0.0,
+                       vad_sec: float = 0.0) -> bool:
     """Language handling + LLM+TTS+UI for one transcribed utterance. Shared by
     both capture modes. Returns False if it only asked for the language (no
     reply this turn), True otherwise. Mic muting is handled by each loop."""
     prelude = None
     if not st.session_state.get("lang_locked", False):
         from segmenter_v3 import detect_lang_scored
-        dl, conf = detect_lang_scored(text)
+        with TURN.track("route"):
+            dl, conf = detect_lang_scored(text)
         if dl != "en" and conf < LANG_CONF_THRESHOLD:
             # Ambiguous non-English guess: record the user's turn, ask which
             # language, and skip the LLM (stay unlocked so the next reply retries).
             import soundfile as sf
-            in_wav = OUTPUT_DIR / f"utt_{int(time.time())}.wav"
+            in_wav = INPUT_DIR / f"utt_{int(time.time())}.wav"
             sf.write(str(in_wav), samples, TARGET_SR)
             st.session_state.session_clips.append(("user", str(in_wav)))
-            st.session_state.history.append(("user", text))
-            with transcript_box.chat_message("user"):
-                st.markdown(text)
-            st.session_state.history.append(("assistant", LANG_ASK_TEXT))
-            with transcript_box.chat_message("assistant"):
-                st.markdown(LANG_ASK_TEXT)
+            render_message(transcript_box, "user", text, _log_msg("user", text))
+            render_message(transcript_box, "assistant", LANG_ASK_TEXT,
+                           _log_msg("assistant", LANG_ASK_TEXT))
             ask_wav = lang_prompts.get("_ask")
             if ask_wav:
                 st.session_state.session_clips.append(("assistant", ask_wav))
@@ -1223,7 +1298,7 @@ def process_transcript(samples: np.ndarray, text: str, asr_sec: float = 0.0) -> 
         st.session_state.lang_locked = True
         if detected != "en" and detected in LANG_SWITCH_ACK and lang_prompts.get(detected):
             prelude = (LANG_SWITCH_ACK[detected], lang_prompts[detected])
-    run_turn(samples, text, asr_sec, prelude=prelude)
+    run_turn(samples, text, asr_sec, prelude=prelude, vad_sec=vad_sec)
     return True
 
 
@@ -1251,10 +1326,9 @@ if webrtc_ctx.state.playing:
         st.session_state.detected_lang = target_lang
         asr.reset_session()  # clear the ASR language lock for the new session
         st.session_state.session_clips = [("assistant", greeting_wav)]
-        st.session_state.history.append(("assistant", greeting_text))
+        _gts = _log_msg("assistant", greeting_text)
         llm.history.append({"role": "assistant", "content": greeting_text})  # seed context
-        with transcript_box.chat_message("assistant"):
-            st.markdown(greeting_text)
+        render_message(transcript_box, "assistant", greeting_text, _gts)
         capture_state.paused.set()
         with greeting_slot:
             components.html(speaking_html(Path(greeting_wav)), height=150)
@@ -1273,7 +1347,7 @@ if webrtc_ctx.state.playing:
             if not webrtc_ctx.state.playing:
                 break
             try:
-                samples, text, asr_sec = capture_state.results.get(timeout=1)
+                samples, text, asr_sec, vad_sec = capture_state.results.get(timeout=1)
             except queue.Empty:
                 status.caption("🎧 Listening…")
                 if time.time() - st.session_state.get("_mon_last", 0.0) >= resmon.interval:
@@ -1288,7 +1362,7 @@ if webrtc_ctx.state.playing:
             viz_slot.empty()
             capture_state.paused.set()
             try:
-                process_transcript(samples, text, asr_sec)
+                process_transcript(samples, text, asr_sec, vad_sec)
             finally:
                 refresh_monitor()
                 time.sleep(0.3)

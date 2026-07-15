@@ -285,6 +285,18 @@ def test_language_keyed_normalization() -> None:
     check("English GST still letter-spelled", nfv("GST", "en"), "jee ess tee")
     check("English OPC (newly covered) letter-spelled", nfv("OPC", "en"), "oh pee see")
 
+    # Spaced acronyms ("G S T", "N O C") must collapse to the curated key so
+    # they get the correct spelling — not fall through to rough per-letter
+    # abugida ("N O C" -> "ன் ஒ க்" gibberish). Regression guard for the
+    # doc-list distortion fix.
+    check("Tamil spaced 'G S T' -> curated GST", nfv("G S T", "ta"), "ஜி எஸ் டி")
+    check("Tamil spaced 'N O C' -> curated NOC", nfv("N O C", "ta"), "என் ஓ சி")
+    check("Tamil spaced 'T M' -> curated TM", nfv("T M", "ta"), "டி எம்")
+    check("Spaced acronym collapses inline",
+          tts_normalize.collapse_spaced_acronyms("ஒரு N O C, மற்றும்"), "ஒரு NOC, மற்றும்")
+    check("Single stray capital left alone",
+          tts_normalize.collapse_spaced_acronyms("I have a PAN"), "I have a PAN")
+
     # "No" is only the numbering abbreviation before a number — never in "No
     # Objection Certificate" (which used to be voiced as "number Objection...").
     check("No Objection Certificate keeps 'No'", nfv("A No Objection Certificate", "en"),

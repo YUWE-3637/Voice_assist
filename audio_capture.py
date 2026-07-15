@@ -162,6 +162,11 @@ class VADEndpointer:
         self._utt: list[np.ndarray] = []
         self._speech_s = 0.0
         self._silence_s = 0.0
+        # VAD compute accumulated over the CURRENT utterance; snapshotted into
+        # last_vad_s when the utterance completes, so the worker can attribute it
+        # to that turn's latency breakdown.
+        self._vad_s = 0.0
+        self.last_vad_s = 0.0
 
     def _reset_utt(self) -> None:
         self._in_speech = False
@@ -169,6 +174,7 @@ class VADEndpointer:
         self._utt = []
         self._speech_s = 0.0
         self._silence_s = 0.0
+        self._vad_s = 0.0
         self._preroll.clear()
 
     def feed(self, samples: np.ndarray) -> list[np.ndarray]:
@@ -181,7 +187,9 @@ class VADEndpointer:
 
         for i in range(n_full):
             frame = buf[i * self.frame_samples:(i + 1) * self.frame_samples]
+            _t_vad = time.perf_counter()
             speech = self.vad.is_speech(frame)
+            self._vad_s += time.perf_counter() - _t_vad
 
             if not self._in_speech:
                 self._preroll.append(frame)
@@ -208,6 +216,7 @@ class VADEndpointer:
             if ended or hit_cap:
                 utt = np.concatenate(self._utt) if self._utt else np.zeros(0, dtype=np.float32)
                 completed.append(utt)
+                self.last_vad_s = self._vad_s  # snapshot before reset for this turn
                 self._reset_utt()
 
         self._residual = buf[n_full * self.frame_samples:].copy()
@@ -219,6 +228,7 @@ class VADEndpointer:
         out = None
         if self._in_speech and self._speech_s >= self.min_speech_s and self._utt:
             out = np.concatenate(self._utt)
+        self.last_vad_s = self._vad_s  # snapshot before reset
         self._reset_utt()
         self._residual = np.zeros(0, dtype=np.float32)
         return out
@@ -295,4 +305,4 @@ class CaptureWorker(threading.Thread):
         log.info("[capture] utterance %.1fs -> ASR %.2fs (RTF %.2f)%s: %r",
                  audio_s, asr_s, rtf, flag, (text or "")[:60])
         if text and text.strip():
-            self.state.results.put((utt, text.strip(), asr_s))
+            self.state.results.put((utt, text.strip(), asr_s, self.endpointer.last_vad_s))
