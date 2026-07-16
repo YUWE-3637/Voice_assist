@@ -34,6 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import threading
 import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
@@ -50,6 +51,7 @@ from code_switch_tts_v3 import load_speakers_registry
 from indic_transliteration import get_transliterator
 from resource_monitor import ResourceMonitor, render_sidebar
 from stage_timing import TURN
+from session_logger import SessionLogger
 from audio_capture import RingBuffer, VADEndpointer, CaptureState, CaptureWorker
 
 setup_logging()
@@ -332,12 +334,12 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
     example = (
         "EXAMPLE of the right SPOKEN STYLE — casual, modern-colloquial, English terms in "
         "Latin (match this everyday register for the WHOLE reply, including the documents;\n"
-        "  Tamil (GOOD, colloquial): \"சரி! G S T-க்கு உங்களுக்கு PAN, Aadhaar, ஒரு photo, "
+        "  Tamil (GOOD, colloquial): \"G S T-க்கு உங்களுக்கு PAN, Aadhaar, ஒரு photo, "
         "proof of business, address proof, ஒரு N O C, அப்புறம் bank statement வேணும். "
         "Full list-ஐ upload link-ஓட அனுப்பிடுறேன், அதுல எல்லாம் இருக்கும்.\"\n"
         "  Tamil (BAD, too bookish — AVOID even for the documents): \"...PAN, Aadhaar, "
         "புகைப்படம், ... பட்டியல் மற்றும் வங்கி அறிக்கை தேவைப்படும். முழு பட்டியலை அனுப்புகிறேன்.\"\n"
-        "  Hindi (GOOD): \"ठीक है! G S T के लिए आपको PAN, Aadhaar, एक photo, proof of business, "
+        "  Hindi (GOOD): \"G S T के लिए आपको PAN, Aadhaar, एक photo, proof of business, "
         "address proof, एक N O C, और bank statement चाहिए. पूरी list link के साथ भेज देता हूँ.\""
     )
     # Order matters: the register section suggests writing common loanwords in the
@@ -348,6 +350,10 @@ def build_doc_agent_prompt(register: str, target_lang: str | None, service: str 
         task_prompt
         + "\n\n" + language_register_instructions(register)
         + "\n\n" + example
+        + "\n\nOPENING: do NOT begin your reply with an acknowledgement word "
+        "(சரி / ठीक है / okay / alright / sure). A brief acknowledgement is already "
+        "spoken to the caller separately, so starting with one repeats it. Begin "
+        "directly with the helpful content."
         + "\n\n" + _language_rule(target_lang)
         + "\n\nSCRIPT OVERRIDE: keep all English words and document/term names in plain "
         "ENGLISH (Latin) letters — do not write them in the native script yourself."
@@ -553,6 +559,18 @@ def save_session() -> Path | None:
     lines = [f"{'You' if role == 'user' else 'Assistant'}: {text}"
              for role, text, *_ in st.session_state.history]
     (session_dir / "transcript.txt").write_text("\n".join(lines), encoding="utf-8")
+    # Stamp ended_at / duration into the continuously-written session.json.
+    logger = st.session_state.get("session_logger")
+    if logger is not None:
+        try:
+            logger.finalize()
+        except Exception:
+            log.exception("session_logger.finalize failed")
+    # Finalize (close) the raw mic recording so its WAV header is written.
+    _cs = st.session_state.get("capture_state")
+    _rec = getattr(_cs, "raw_recorder", None) if _cs is not None else None
+    if _rec is not None:
+        _rec.close()
     return audio_path
 
 
@@ -914,10 +932,18 @@ def render_message(container, role, text, ts=""):
     )
 
 
-def _log_msg(role, text):
-    """Append (role, text, HH:MM) to the display history and return the stamp."""
+def _log_msg(role, text, timing=None, resources=None):
+    """Append (role, text, HH:MM) to the display history for the UI, AND persist
+    the message to the per-session JSON log (continuous, crash-safe). `timing` /
+    `resources` are attached to assistant replies (execution metadata)."""
     ts = time.strftime("%H:%M")
     st.session_state.history.append((role, text, ts))
+    logger = st.session_state.get("session_logger")
+    if logger is not None:
+        try:
+            logger.add_message(role, text, timing=timing, resources=resources)
+        except Exception:
+            log.exception("session_logger.add_message failed")
     return ts
 
 
@@ -932,6 +958,58 @@ for _entry in st.session_state.history:
 # pushes frames into a bounded ring buffer; a background worker runs VAD +
 # ASR; the main thread does LLM+TTS+UI. See audio_capture.py + BASELINE_AUDIT.md.
 # ----------------------------------------------------------------------------
+class RawAudioRecorder:
+    """Thread-safe continuous writer for TRULY-RAW mic frames (Option C): native
+    rate, ALL frames (including during TTS), no VAD/trim/resample/denoise. Written
+    from the WebRTC callback thread; lazily opens the file on the first frame."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self._sf = None
+        self._lock = threading.Lock()
+
+    def write(self, samples: np.ndarray, sample_rate: int) -> None:
+        import soundfile as sf
+        with self._lock:
+            try:
+                if self._sf is None:
+                    ch = 1 if samples.ndim == 1 else samples.shape[1]
+                    self._sf = sf.SoundFile(self.path, mode="w", samplerate=int(sample_rate),
+                                            channels=ch, subtype="PCM_16")
+                self._sf.write(samples)
+            except Exception:
+                pass  # never let archival break the live path
+
+    def close(self) -> None:
+        with self._lock:
+            if self._sf is not None:
+                try:
+                    self._sf.close()
+                except Exception:
+                    pass
+                self._sf = None
+
+
+def _clean_for_asr(samples: np.ndarray, sr: int = TARGET_SR) -> np.ndarray:
+    """Option C: light clean-up applied ONLY to the copy that feeds ASR — the
+    saved raw audio stays untouched. A high-pass drops low-frequency rumble and
+    peak-normalization compensates for the browser auto-gain we disabled, so
+    recognition doesn't suffer from the raw (unprocessed) mic input."""
+    x = np.asarray(samples, dtype=np.float32)
+    if x.size == 0:
+        return x
+    try:
+        from scipy.signal import butter, sosfilt
+        sos = butter(2, 80.0, btype="highpass", fs=sr, output="sos")
+        x = sosfilt(sos, x).astype(np.float32)
+    except Exception:
+        pass
+    peak = float(np.max(np.abs(x)))
+    if peak > 1e-6:
+        x = (x / peak) * 0.95
+    return x
+
+
 def _asr_fn(samples: np.ndarray) -> str:
     """Runs in the background capture worker: transcribe one utterance. Writes a
     throwaway temp wav (Whisper wants a path) and deletes it; touches no st.*"""
@@ -939,7 +1017,7 @@ def _asr_fn(samples: np.ndarray) -> str:
     import tempfile
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         p = f.name
-    sf.write(p, samples, TARGET_SR)
+    sf.write(p, _clean_for_asr(samples), TARGET_SR)  # Option C: clean the ASR copy only
     try:
         # lock_session=True: detect the language once from an early confident
         # utterance, then reuse it every turn so ASR can't drift (Tamil->Hindi,
@@ -993,7 +1071,16 @@ def queued_audio_frames_callback(frames):
     """WebRTC thread. Trivial + non-blocking: resample -> float32 -> ring buffer,
     return immediately. Frames are dropped while paused (TTS playing) so the
     assistant never transcribes its own voice."""
+    rec = getattr(capture_state, "raw_recorder", None)
     for frame in frames:
+        # Option C: archive the TRULY-RAW frame (native rate, all frames) BEFORE
+        # any resample/VAD — untouched, for ASR-eval / quality analysis.
+        if rec is not None:
+            try:
+                raw = frame.to_ndarray()
+                rec.write(raw.T if raw.ndim == 2 else raw, frame.sample_rate)
+            except Exception:
+                pass
         try:
             out = _capture_resampler.resample(frame)
         except Exception:
@@ -1023,9 +1110,13 @@ webrtc_ctx = webrtc_streamer(
     # echo (so it doesn't hear its own TTS), and auto-level the mic.
     media_stream_constraints={
         "audio": {
-            "echoCancellation": True,
-            "noiseSuppression": True,
-            "autoGainControl": True,
+            # Option C: disable the browser's echo-cancel / noise-suppress /
+            # auto-gain so we archive TRULY raw mic audio. The pipeline then
+            # applies a light in-code clean-up (normalize + high-pass) to the
+            # copy that feeds ASR — see _clean_for_asr / RawAudioRecorder.
+            "echoCancellation": False,
+            "noiseSuppression": False,
+            "autoGainControl": False,
         },
         "video": False,
     },
@@ -1243,7 +1334,19 @@ def run_turn(samples: np.ndarray, text: str, asr_sec: float = 0.0,
     # clean (marker-free) reply in the transcript.
     _act_on_sentinels(reply)
     reply = _strip_sentinels(reply)
-    _log_msg("assistant", reply)
+    # Execution metadata for this assistant turn (persisted into session.json):
+    # the per-stage timing breakdown + a resource snapshot.
+    _timing = {k: round(v, 3) for k, v in TURN.snapshot().items()}
+    _timing.update(ttft_s=round(ttft or 0, 3), first_audio_s=round(first_audio_at or 0, 3),
+                   reply_audio_s=round(total_audio, 3), n_segments=n_chunks)
+    try:
+        _s = resmon.sample()
+        _res = {"cpu_pct": round(_s.cpu_pct), "ram_gb": round(_s.ram_used_gb, 1),
+                "gpu_util_pct": round(_s.gpu_util) if _s.gpu_ok else None,
+                "vram_gb": round(_s.vram_used_gb, 1) if _s.gpu_ok else None}
+    except Exception:
+        _res = None
+    _log_msg("assistant", reply, timing=_timing, resources=_res)
     # Per-stage timing for the sidebar monitor ("which stage is slow").
     st.session_state.last_stage_note = (
         f"ASR {asr_sec:.1f}s · LLM {llm_sec:.1f}s · TTS {tts_sec:.1f}s"
@@ -1296,6 +1399,9 @@ def process_transcript(samples: np.ndarray, text: str, asr_sec: float = 0.0,
         detected = dl if conf >= LANG_CONF_THRESHOLD else "en"
         st.session_state.detected_lang = detected
         st.session_state.lang_locked = True
+        _logger = st.session_state.get("session_logger")
+        if _logger is not None:
+            _logger.set_metadata(language=detected)
         if detected != "en" and detected in LANG_SWITCH_ACK and lang_prompts.get(detected):
             prelude = (LANG_SWITCH_ACK[detected], lang_prompts[detected])
     run_turn(samples, text, asr_sec, prelude=prelude, vad_sec=vad_sec)
@@ -1316,6 +1422,24 @@ if webrtc_ctx.state.playing:
     if not st.session_state.greeted:
         st.session_state.greeted = True
         st.session_state.session_id = time.strftime("%Y%m%d_%H%M%S")
+        # Start the per-session JSON conversation log (continuous + crash-safe).
+        # Transport-agnostic (see session_logger.py) so telephony can reuse it.
+        # audio_capture reflects the CURRENT capture mode; updated to "raw saved,
+        # cleaned-for-ASR" once the Option-C raw recorder is wired.
+        _sess_dir = SESSIONS_DIR / st.session_state.session_id
+        st.session_state.session_logger = SessionLogger(
+            st.session_state.session_id, _sess_dir,
+            metadata={
+                "model": llm_model,
+                "asr_model": whisper_model,
+                "language": target_lang or "auto",
+                "audio_capture": "raw saved, cleaned-for-ASR",
+            },
+        )
+        # Option C: start the continuous TRULY-RAW mic recorder for this session.
+        # Attached to capture_state so the WebRTC callback (background thread) can
+        # write frames to it without touching st.*.
+        capture_state.raw_recorder = RawAudioRecorder(_sess_dir / "raw_mic_audio.wav")
         # Lock the voice for this session (Task 5 stickiness): snapshot the gender
         # and named speaker chosen at START so they can't flip mid-conversation.
         st.session_state.session_gender = gender

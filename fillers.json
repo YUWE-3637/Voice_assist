@@ -1,9 +1,9 @@
 {
   "_note": "Instant acknowledgement lines, pre-synthesized per (language, speaker) at startup and played while the real reply is generated. Written directly in native script with ZERO English loanwords, hand-tuned — they repeat every turn, so zero loanwords means zero pronunciation risk. These are NEVER run through IndicXlit/normalization (they're pinned).",
   "en": ["One moment please.", "Just a second.", "Let me check that."],
-  "hi": ["एक मिनट रुकिए।", "बस एक पल।", "ठीक है, अभी देखता हूँ।"],
-  "ta": ["ஒரு நிமிஷம் இருங்க.", "கொஞ்சம் பொறுங்க.", "சரி, இதோ பார்க்கிறேன்."],
-  "te": ["ఒక్క నిమిషం ఉండండి.", "కొంచెం ఆగండి.", "సరే, ఇప్పుడే చూస్తాను."],
-  "kn": ["ಒಂದು ನಿಮಿಷ ಇರಿ.", "ಸ್ವಲ್ಪ ತಡೆಯಿರಿ.", "ಸರಿ, ಈಗ ನೋಡ್ತೀನಿ."],
-  "ml": ["ഒരു നിമിഷം നിൽക്കൂ.", "കുറച്ച് കാത്തിരിക്കൂ.", "ശരി, ഇപ്പോൾ നോക്കാം."]
+  "hi": ["एक मिनट रुकिए।", "बस एक पल।", "अभी देखता हूँ।"],
+  "ta": ["ஒரு நிமிஷம் இருங்க.", "கொஞ்சம் பொறுங்க.", "இதோ பார்க்கிறேன்."],
+  "te": ["ఒక్క నిమిషం ఉండండి.", "కొంచెం ఆగండి.", "ఇప్పుడే చూస్తాను."],
+  "kn": ["ಒಂದು ನಿಮಿಷ ಇರಿ.", "ಸ್ವಲ್ಪ ತಡೆಯಿರಿ.", "ಈಗ ನೋಡ್ತೀನಿ."],
+  "ml": ["ഒരു നിമിഷം നിൽക്കൂ.", "കുറച്ച് കാത്തിരിക്കൂ.", "ഇപ്പോൾ നോക്കാം."]
 }

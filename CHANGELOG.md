@@ -5,6 +5,39 @@ the date, the files touched, what changed, and why.
 
 ## 2026-07-15 — branch `fix/codeswitch-english-voice`
 
+### Conversation logging — structured JSON + raw audio (Option C)
+New `session_logger.py` — **transport-agnostic** (reusable for the telephony
+production path, not tied to Streamlit/audio). Each session is persisted as a
+pretty-printed `session.json`, **continuously** (atomic temp+rename write after
+every message, so a crash never loses or corrupts history): full message list
+(`timestamp`, `role`, `content`), per-assistant-turn **execution metadata** (the
+stage-timing breakdown + a CPU/RAM/GPU snapshot), and `metadata{model, asr_model,
+language, duration_seconds, audio_capture}`. Raw audio (**Option C**): disabled
+the browser echo-cancel / noise-suppress / auto-gain and added a continuous
+`RawAudioRecorder` that archives the **truly-raw** mic (`raw_mic_audio.wav`,
+native rate, no VAD/trim/resample/denoise), while a light in-code high-pass +
+normalize (`_clean_for_asr`) is applied **only** to the copy fed to Whisper so
+recognition doesn't suffer. Processed `conversation_audio.wav` and `transcript.txt`
+are kept alongside. Wired into `live_assistant.py` via the existing `_log_msg` hook.
+
+### Repeated-acknowledgement fix (ठीक है / சரி said 3×)
+On a language-switch turn the caller heard the same acknowledgement three times —
+the switch-ack, the filler, and the LLM reply all opened with the ack word. Kept
+the switch-ack as the single acknowledgement; removed the leading ack word from
+all five Indic filler variants (`fillers.json`); de-leaded the few-shot examples
+the model was copying and added an explicit OPENING rule (`live_assistant.py`).
+Verified 16/16 samples (Tamil + Hindi) now open straight with content.
+
+### Session ASR-validation findings (filed for follow-up)
+Re-ran a live session's audio through ASR against its transcript: found a
+**critical Tamil TTS repetition-loop** (a phrase looped ~7× / 15s), the live ASR
+mishearing "MSME"→"MSc" on a short isolated utterance (needs acronym biasing +
+explicit model-toggle propagation — the Whisper model isn't in `cap_key`), an
+over-eager escalation on a supported service, and a Task-1 regression (English
+reciting the full document list). Added to the pending-changes list.
+
+
+
 ### Code-switch document-list distortion — fixed (single voice preserved)
 Root-caused by ASR-ing the saved session audio (`pipeline_outputs/sessions/…`)
 back against the transcript: the garble was NOT a voice-routing problem. Two

@@ -32,3 +32,6 @@ dist/
 
 uv.lock
 run_round3_batch_tests.sh
+
+# Generated sprint / report PDFs (not tracked)
+sprint_review_2026-07-15.pdf
